@@ -1,6 +1,7 @@
 import { FormEvent, lazy, Suspense, useEffect, useState } from 'react';
 import { onlineAvailable } from '../online/config';
 import type { GameKind } from '../online/table';
+import type { CardKind } from '../cards/types';
 import { GuideButton } from './Guide';
 import { navigate, saveName, savedName } from './nav';
 
@@ -10,14 +11,21 @@ const TOTAL_OPTIONS = [5, 10, 15, 20, 30]; // phút
 const PER_MOVE_OPTIONS = [0, 30, 60, 90, 120]; // giây, 0 = không giới hạn
 const INC_OPTIONS = [0, 2, 5, 10]; // giây
 
+const CARD_PICKS: [CardKind, string, string, string][] = [
+  ['poker', 'A♠', 'Poker', "Texas Hold'em, 2–6 người"],
+  ['blackjack', '21', 'Blackjack', 'Đấu với nhà cái, 1–5 người'],
+  ['sam', '2♥', 'Sâm Lốc', '10 lá, 2–5 người'],
+];
+
 /** Màn hình đầu tiên: chọn chơi cờ tướng hay cờ vua. */
 export function GamePicker() {
   return (
     <div className="app home">
       <header>
-        <h1>Chơi cờ online</h1>
-        <span className="subtitle">Chọn loại cờ bạn muốn chơi</span>
+        <h1>Chơi cờ và bài online</h1>
+        <span className="subtitle">Chọn trò bạn muốn chơi</span>
       </header>
+      <h2 className="picker-group">Cờ</h2>
       <div className="game-picker">
         <button className="game-card" onClick={() => navigate({ page: 'lobby', game: 'xiangqi' })}>
           <span className="game-icon xiangqi" aria-hidden="true">
@@ -33,6 +41,18 @@ export function GamePicker() {
           <span className="game-name">Cờ Vua</span>
           <span className="muted">Bàn 8×8, luật quốc tế</span>
         </button>
+      </div>
+      <h2 className="picker-group">Bài</h2>
+      <div className="game-picker cards3">
+        {CARD_PICKS.map(([kind, icon, name, desc]) => (
+          <button key={kind} className="game-card" onClick={() => navigate({ page: 'lobby', game: kind })}>
+            <span className={`game-icon card-icon ${kind}`} aria-hidden="true">
+              {icon}
+            </span>
+            <span className="game-name">{name}</span>
+            <span className="muted">{desc}</span>
+          </button>
+        ))}
       </div>
     </div>
   );
@@ -122,7 +142,7 @@ export function Home({ game }: { game: GameKind }) {
     <div className="app home">
       <header>
         <button className="link" onClick={() => navigate({ page: 'home' })}>
-          ← Chọn loại cờ
+          ← Chọn trò chơi
         </button>
         <h1>{text.title}</h1>
         <span className="subtitle">Tạo phòng, gửi mã cho bạn bè, vào chơi hoặc xem</span>

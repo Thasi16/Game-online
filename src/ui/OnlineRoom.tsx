@@ -1,7 +1,9 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Side, opposite } from '../engine';
 import { useChat, useRoom, useServerNow, useUid } from '../online/hooks';
-import { ChatMessage, NAME_MAX, Room, enterRoom, leaveRoom, markOffline, sendChat, tableAction } from '../online/room';
+import { ChatMessage, NAME_MAX, Room, enterRoom, leaveRoom, markOffline, tableAction } from '../online/room';
+import { Chat } from './Chat';
+import { CardRoomScreen } from './cards/CardRoom';
 import {
   ActionError,
   GameKind,
@@ -23,7 +25,7 @@ import {
   sit,
   standUp,
 } from '../online/table';
-import { navigate, saveName, savedName } from './nav';
+import { isCardGame, navigate, saveName, savedName } from './nav';
 import { GuideButton } from './Guide';
 import { ChessGuideButton } from './chess/ChessGuide';
 import { useChessPane } from './chess/ChessPane';
@@ -113,7 +115,15 @@ function RoomView({ code, name }: { code: string; name: string }) {
   if (authError) return <Message text={`Không kết nối được máy chủ: ${authError}`} />;
   if (room === undefined) return <Message text={`Đang vào phòng ${code}…`} />;
   if (room === null) return <Message text={`Không tìm thấy phòng ${code}. Có thể mọi người đã rời phòng nên phòng đã bị xoá.`} />;
+  if (isCardGame(room.settings.game)) return <CardRoomScreen room={room} uid={uid!} name={name} chat={chat} now={now} onLeft={cancelPendingLeave} />;
   return <RoomScreen room={room} uid={uid!} name={name} chat={chat} now={now} />;
+}
+
+function cancelPendingLeave() {
+  if (pendingLeave) {
+    clearTimeout(pendingLeave.timer);
+    pendingLeave = null;
+  }
 }
 
 /** Chuyển trang khi đang ngồi trong ván: chỉ tính là mất kết nối (còn 60 giây quay lại). Còn lại thì rời hẳn. */
@@ -121,7 +131,16 @@ function leaveQuietly(code: string, uid: string) {
   import('firebase/database').then(async ({ get, ref }) => {
     const { firebase } = await import('../online/firebase');
     const { normalizeTable } = await import('../online/table');
-    const t = normalizeTable((await get(ref(firebase().db, `rooms/${code}/table`))).val());
+    const raw = (await get(ref(firebase().db, `rooms/${code}/table`))).val();
+    const { parseCardTable, cardAction } = await import('../cards/online');
+    const ct = parseCardTable(raw);
+    if (ct) {
+      const { inHand, handIdx, seatOf, standUp } = await import('../cards/table');
+      if (inHand(ct) && handIdx(ct, uid) >= 0) return markOffline(code);
+      if (seatOf(ct, uid) >= 0) await cardAction(code, (t) => standUp(t, uid)).catch(() => {});
+      return leaveRoom(code);
+    }
+    const t = normalizeTable(raw);
     if (isPlaying(t) && sideOf(t, uid)) await markOffline(code);
     else await leaveRoom(code);
   }).catch(() => {});
@@ -573,50 +592,6 @@ function SeatPanel(props: {
       <p className="muted small">
         {sn.r} đi trước. Đủ 2 người là ván bắt đầu ngay, đồng hồ {sn.r} chạy luôn.
       </p>
-    </div>
-  );
-}
-
-function Chat({ code, name, uid, messages }: { code: string; name: string; uid: string; messages: ChatMessage[] }) {
-  const [text, setText] = useState('');
-  const [err, setErr] = useState('');
-  const listRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const el = listRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [messages.length]);
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    const t = text.trim();
-    if (!t) return;
-    setText('');
-    try {
-      await sendChat(code, name, t);
-      setErr('');
-    } catch (e2) {
-      setErr(`Không gửi được: ${(e2 as Error).message}`);
-      setText(t);
-    }
-  }
-
-  return (
-    <div className="chat">
-      <h3>Trò chuyện</h3>
-      <div className="chat-list" ref={listRef}>
-        {messages.length === 0 && <p className="muted small">Chưa có tin nhắn.</p>}
-        {messages.map((m) => (
-          <p key={m.id} className={m.uid === uid ? 'mine' : ''}>
-            <b>{m.name}:</b> {m.text}
-          </p>
-        ))}
-      </div>
-      {err && <p className="error">{err}</p>}
-      <form className="chat-form" onSubmit={submit}>
-        <input value={text} maxLength={300} onChange={(e) => setText(e.target.value)} placeholder="Nhập tin nhắn…" />
-        <button className="primary">Gửi</button>
-      </form>
     </div>
   );
 }
