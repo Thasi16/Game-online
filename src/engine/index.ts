@@ -7,3 +7,4 @@ export * from './board';
 export * from './moves';
 export * from './notation';
 export * from './game';
+export * from './chase';

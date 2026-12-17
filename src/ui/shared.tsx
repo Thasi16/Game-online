@@ -24,6 +24,7 @@ export function resultText(result: GameResult, names?: Partial<Record<Side, stri
     checkmate: 'chiếu bí',
     stalemate: `${loser} hết nước đi`,
     'perpetual-check': `${loser} chiếu dai`,
+    'perpetual-chase': `${loser} đuổi dai`,
     resign: `${loser} xin thua`,
     timeout: `${loser} hết giờ`,
     abandon: `${loser} mất kết nối quá 60 giây`,
@@ -67,7 +68,7 @@ export function RepetitionNote({ warning, names }: { warning: RepetitionWarning 
     <p className="warn">
       Thế cờ này đã lặp lại 2 lần.{' '}
       {warning.loser
-        ? `Nếu lặp thêm lần nữa, ${who(warning.loser)} sẽ bị xử thua vì chiếu dai.`
+        ? `Nếu lặp thêm lần nữa, ${who(warning.loser)} sẽ bị xử thua vì ${warning.reason === 'perpetual-chase' ? 'đuổi dai' : 'chiếu dai'}.`
         : 'Nếu lặp thêm lần nữa, ván sẽ được xử hòa.'}
     </p>
   );

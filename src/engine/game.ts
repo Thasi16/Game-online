@@ -1,4 +1,5 @@
 import { START_FEN, boardFromFen, boardToFen } from './board';
+import { chasedBy } from './chase';
 import { applyMove, isInCheck, isLegalMove, legalMoves } from './moves';
 import { moveToVietnamese } from './notation';
 import { Board, Move, Piece, Side, opposite } from './types';
@@ -7,6 +8,7 @@ export type ResultReason =
   | 'checkmate' // chiếu bí
   | 'stalemate' // hết nước đi (bị vây) -> thua
   | 'perpetual-check' // chiếu dai -> bên chiếu dai thua
+  | 'perpetual-chase' // đuổi dai -> bên đuổi dai thua
   | 'resign' // xin thua
   | 'repetition' // lặp lại thế cờ 3 lần -> hòa
   | 'move-limit' // 60 nước mỗi bên không ăn quân -> hòa
@@ -73,11 +75,24 @@ function positionKey(fen: string, turn: Side): string {
 interface RepetitionInfo {
   /** Thế cờ hiện tại đã xuất hiện bao nhiêu lần (tính cả lần này). */
   count: number;
-  /** Bên chiếu ở mọi nước trong vòng lặp (chỉ khi bên kia không như vậy), hoặc null. */
-  perpetual: Side | null;
+  /** Bên phạm luật (chiếu dai / đuổi dai) trong vòng lặp gần nhất, hoặc null nếu không ai phạm hay cả hai cùng phạm. */
+  violator: { side: Side; reason: 'perpetual-check' | 'perpetual-chase' } | null;
 }
 
-/** Đếm số lần thế cờ hiện tại đã xuất hiện và xét chiếu dai trong vòng lặp gần nhất. */
+/**
+ * Mức "phạm luật" của một bên trong vòng lặp:
+ * 2 = nước nào cũng chiếu (chiếu dai), 1 = nước nào cũng chiếu hoặc đuổi (đuổi dai),
+ * 0 = có nước "bình thường" (không chiếu, không đuổi).
+ */
+function violationLevel(cycle: HistoryEntry[], side: Side): number {
+  const own = cycle.filter((h) => h.side === side);
+  if (own.length === 0) return 0;
+  if (own.every((h) => h.check)) return 2;
+  const chases = (h: HistoryEntry) => chasedBy(boardFromFen(h.fenAfter), h.move.to).length > 0;
+  return own.every((h) => h.check || chases(h)) ? 1 : 0;
+}
+
+/** Đếm số lần thế cờ hiện tại đã xuất hiện và xét chiếu dai / đuổi dai trong vòng lặp gần nhất. */
 function repetitionInfo(game: Pick<GameState, 'history' | 'startFen' | 'startTurn'>): RepetitionInfo | null {
   const { history, startTurn } = game;
   if (history.length === 0) return null;
@@ -90,23 +105,25 @@ function repetitionInfo(game: Pick<GameState, 'history' | 'startFen' | 'startTur
   const current = keyAt(last);
   const occurrences: number[] = [];
   for (let i = 0; i <= last; i++) if (keyAt(i) === current) occurrences.push(i);
-  if (occurrences.length < 2) return { count: occurrences.length, perpetual: null };
+  if (occurrences.length < 2) return { count: occurrences.length, violator: null };
 
   // Các nước trong vòng lặp: từ lần xuất hiện đầu (trong tối đa 3 lần gần nhất) tới giờ.
   const from = occurrences[Math.max(0, occurrences.length - REPETITION_COUNT)];
   const cycle = history.slice(from, last);
-  const perpetual = (side: Side) => {
-    const own = cycle.filter((h) => h.side === side);
-    return own.length > 0 && own.every((h) => h.check);
-  };
-  const r = perpetual('r');
-  const b = perpetual('b');
-  return { count: occurrences.length, perpetual: r === b ? null : r ? 'r' : 'b' };
+  const r = violationLevel(cycle, 'r');
+  const b = violationLevel(cycle, 'b');
+  // Bên phạm nặng hơn thua (chiếu dai nặng hơn đuổi dai); bằng nhau thì hòa.
+  if (r === b) return { count: occurrences.length, violator: null };
+  const side: Side = r > b ? 'r' : 'b';
+  const level = Math.max(r, b);
+  return { count: occurrences.length, violator: { side, reason: level === 2 ? 'perpetual-check' : 'perpetual-chase' } };
 }
 
 export interface RepetitionWarning {
-  /** Nếu lặp thêm lần nữa: bên này bị xử thua vì chiếu dai; null = xử hòa. */
+  /** Nếu lặp thêm lần nữa: bên này bị xử thua; null = xử hòa. */
   loser: Side | null;
+  /** Lý do bị xử thua (khi có `loser`). */
+  reason?: 'perpetual-check' | 'perpetual-chase';
 }
 
 /**
@@ -117,7 +134,7 @@ export function repetitionWarning(game: GameState): RepetitionWarning | null {
   if (game.result) return null;
   const rep = repetitionInfo(game);
   if (!rep || rep.count !== REPETITION_COUNT - 1) return null;
-  return { loser: rep.perpetual };
+  return rep.violator ? { loser: rep.violator.side, reason: rep.violator.reason } : { loser: null };
 }
 
 /** Có quân tấn công được (Xe, Mã, Pháo, Tốt) hay không. */
@@ -130,12 +147,11 @@ function hasAttackers(board: Board): boolean {
  *
  * Thứ tự ưu tiên:
  * 1. Bên đến lượt không còn nước hợp lệ -> THUA (chiếu bí hoặc bị vây hết nước).
- * 2. Thế cờ lặp lại 3 lần: nếu trong vòng lặp chỉ một bên nước nào cũng chiếu
- *    thì bên đó thua (chiếu dai); còn lại xử hòa.
+ * 2. Thế cờ lặp lại 3 lần: bên nước nào cũng chiếu thì thua (chiếu dai); bên nước nào
+ *    cũng chiếu hoặc đuổi bắt quân không được bảo vệ thì thua (đuổi dai, xem chase.ts).
+ *    Hai bên cùng phạm như nhau hoặc không ai phạm thì xử hòa.
  * 3. 60 nước mỗi bên không có quân nào bị ăn -> hòa.
  * 4. Cả hai bên không còn Xe, Mã, Pháo, Tốt -> hòa (không bên nào chiếu bí được).
- *
- * Luật "đuổi dai" (đuổi bắt một quân liên tục) của luật Á châu chưa được xét.
  */
 function computeResult(game: Pick<GameState, 'board' | 'turn' | 'history' | 'startFen' | 'startTurn'>): GameResult | null {
   const { board, turn, history } = game;
@@ -146,7 +162,7 @@ function computeResult(game: Pick<GameState, 'board' | 'turn' | 'history' | 'sta
 
   const rep = repetitionInfo(game);
   if (rep && rep.count >= REPETITION_COUNT) {
-    if (rep.perpetual) return { winner: opposite(rep.perpetual), reason: 'perpetual-check' };
+    if (rep.violator) return { winner: opposite(rep.violator.side), reason: rep.violator.reason };
     return { winner: null, reason: 'repetition' };
   }
 

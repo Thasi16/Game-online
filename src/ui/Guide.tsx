@@ -58,7 +58,7 @@ export function Guide({ onClose }: { onClose: () => void }) {
         <h3>Khi nào hòa</h3>
         <ul>
           <li>Hai bên đồng ý hòa (nút Cầu hòa).</li>
-          <li>Cùng một thế cờ lặp lại 3 lần mà không bên nào chiếu liên tục. Trang sẽ cảnh báo từ lần lặp thứ 2.</li>
+          <li>Cùng một thế cờ lặp lại 3 lần mà không bên nào chiếu dai hay đuổi dai. Trang sẽ cảnh báo từ lần lặp thứ 2.</li>
           <li>60 nước mỗi bên liên tiếp không có quân nào bị ăn.</li>
           <li>Cả hai bên đều hết Xe, Mã, Pháo, Tốt (không ai chiếu bí được nữa).</li>
         </ul>
@@ -69,6 +69,12 @@ export function Guide({ onClose }: { onClose: () => void }) {
           <li>
             <b>Chiếu dai:</b> thế cờ lặp lại 3 lần mà một bên nước nào cũng chiếu Tướng thì bên đó thua. Muốn tránh, hãy đổi
             nước khi thấy cảnh báo lặp lần 2.
+          </li>
+          <li>
+            <b>Đuổi dai:</b> thế cờ lặp lại 3 lần mà một bên nước nào cũng chiếu hoặc đuổi bắt một quân không được bảo vệ
+            của đối phương (Xe bị Mã, Pháo đuổi thì có bảo vệ vẫn tính) thì bên đó thua. Tướng và Tốt đuổi thì không tính,
+            Tốt chưa qua sông bị đuổi cũng không tính. Nếu một bên chiếu dai, bên kia đuổi dai thì bên chiếu dai thua; hai
+            bên cùng phạm như nhau thì hòa.
           </li>
           <li>Xin thua.</li>
           <li>Chơi online: hết giờ (tổng thời gian hoặc thời gian mỗi nước), hoặc mất kết nối quá 60 giây.</li>
