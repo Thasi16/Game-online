@@ -1,13 +1,60 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, lazy, Suspense, useEffect, useState } from 'react';
 import { onlineAvailable } from '../online/config';
+import type { GameKind } from '../online/table';
 import { GuideButton } from './Guide';
 import { navigate, saveName, savedName } from './nav';
+
+const ChessGuideButton = lazy(() => import('./chess/ChessGuide').then((m) => ({ default: m.ChessGuideButton })));
 
 const TOTAL_OPTIONS = [5, 10, 15, 20, 30]; // phút
 const PER_MOVE_OPTIONS = [0, 30, 60, 90, 120]; // giây, 0 = không giới hạn
 const INC_OPTIONS = [0, 2, 5, 10]; // giây
 
-export function Home() {
+/** Màn hình đầu tiên: chọn chơi cờ tướng hay cờ vua. */
+export function GamePicker() {
+  return (
+    <div className="app home">
+      <header>
+        <h1>Chơi cờ online</h1>
+        <span className="subtitle">Chọn loại cờ bạn muốn chơi</span>
+      </header>
+      <div className="game-picker">
+        <button className="game-card" onClick={() => navigate({ page: 'lobby', game: 'xiangqi' })}>
+          <span className="game-icon xiangqi" aria-hidden="true">
+            帥
+          </span>
+          <span className="game-name">Cờ Tướng</span>
+          <span className="muted">Bàn 9×10, sông và cung tướng</span>
+        </button>
+        <button className="game-card" onClick={() => navigate({ page: 'lobby', game: 'chess' })}>
+          <span className="game-icon chess" aria-hidden="true">
+            {'♚\uFE0E'}
+          </span>
+          <span className="game-name">Cờ Vua</span>
+          <span className="muted">Bàn 8×8, luật quốc tế</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const GAME_TEXT: Record<GameKind, { title: string; name: string; newbie: string; guide: string }> = {
+  xiangqi: {
+    title: 'Cờ Tướng Online',
+    name: 'cờ tướng',
+    newbie: 'Xem nhanh cách đi từng quân, khi nào hòa và khi nào bị xử thua.',
+    guide: 'Mới chơi cờ tướng?',
+  },
+  chess: {
+    title: 'Cờ Vua Online',
+    name: 'cờ vua',
+    newbie: 'Xem nhanh cách đi từng quân, nhập thành, bắt qua đường, phong cấp và khi nào hòa.',
+    guide: 'Mới chơi cờ vua?',
+  },
+};
+
+export function Home({ game }: { game: GameKind }) {
+  const text = GAME_TEXT[game];
   const [name, setName] = useState(savedName);
   const [total, setTotal] = useState(10);
   const [perMove, setPerMove] = useState(60);
@@ -39,7 +86,7 @@ export function Home() {
     setError('');
     try {
       const { createRoom } = await import('../online/room');
-      const c = await createRoom({ totalMs: total * 60_000, perMoveMs: perMove * 1000, incMs: inc * 1000 });
+      const c = await createRoom({ game, totalMs: total * 60_000, perMoveMs: perMove * 1000, incMs: inc * 1000 });
       navigate({ page: 'room', code: c });
     } catch (err) {
       setError(`Không tạo được phòng: ${(err as Error).message}`);
@@ -74,7 +121,10 @@ export function Home() {
   return (
     <div className="app home">
       <header>
-        <h1>Cờ Tướng Online</h1>
+        <button className="link" onClick={() => navigate({ page: 'home' })}>
+          ← Chọn loại cờ
+        </button>
+        <h1>{text.title}</h1>
         <span className="subtitle">Tạo phòng, gửi mã cho bạn bè, vào chơi hoặc xem</span>
       </header>
 
@@ -91,7 +141,7 @@ export function Home() {
         </section>
 
         <form className="card" onSubmit={onCreate}>
-          <h2>Tạo phòng mới</h2>
+          <h2>Tạo phòng {text.name} mới</h2>
           <label className="field">
             <span>Thời gian mỗi bên</span>
             <select value={total} onChange={(e) => setTotal(Number(e.target.value))}>
@@ -152,15 +202,21 @@ export function Home() {
           <h2>Chơi trên một máy</h2>
           <p className="muted">Hai người ngồi cùng một máy, không cần mạng.</p>
           <div className="actions">
-            <button onClick={() => navigate({ page: 'local' })}>Chơi một máy</button>
+            <button onClick={() => navigate({ page: 'local', game })}>Chơi một máy</button>
           </div>
         </section>
 
         <section className="card">
-          <h2>Mới chơi cờ tướng?</h2>
-          <p className="muted">Xem nhanh cách đi từng quân, khi nào hòa và khi nào bị xử thua.</p>
+          <h2>{text.guide}</h2>
+          <p className="muted">{text.newbie}</p>
           <div className="actions">
-            <GuideButton label="Xem hướng dẫn" />
+            {game === 'chess' ? (
+              <Suspense fallback={<button disabled>Xem hướng dẫn</button>}>
+                <ChessGuideButton label="Xem hướng dẫn" />
+              </Suspense>
+            ) : (
+              <GuideButton label="Xem hướng dẫn" />
+            )}
           </div>
         </section>
       </div>

@@ -141,8 +141,8 @@ export function App() {
   return (
     <div className={`app${focus ? ' focus' : ''}`}>
       <header>
-        <button className="link" onClick={() => navigate({ page: 'home' })}>
-          ← Trang chủ
+        <button className="link" onClick={() => navigate({ page: 'lobby', game: 'xiangqi' })}>
+          ← Cờ tướng
         </button>
         <h1>Cờ Tướng</h1>
         <span className="subtitle">Chơi hai người trên cùng một máy</span>
