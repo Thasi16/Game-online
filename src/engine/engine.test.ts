@@ -22,6 +22,8 @@ import {
   opposite,
   playMove,
   replay,
+  repetitionWarning,
+  chasedBy,
 } from './index';
 
 const sq = (r: number, c: number) => ({ r, c });
@@ -187,6 +189,67 @@ describe('lặp nước và hòa', () => {
     for (let i = 0; i < 2 && !g.result; i++) for (const m of cycle) if (!g.result) g = playMove(g, m);
     expect(g.result).toEqual({ winner: 'b', reason: 'perpetual-check' });
     expect(g.history.filter((h) => h.side === 'r').every((h) => h.check)).toBe(true);
+  });
+
+  it('cảnh báo khi thế cờ lặp lần 2: hòa', () => {
+    let g = newGame();
+    expect(repetitionWarning(g)).toBeNull();
+    for (const m of horseShuffle.slice(0, 3)) g = playMove(g, m);
+    expect(repetitionWarning(g)).toBeNull();
+    g = playMove(g, horseShuffle[3]); // về lại thế ban đầu lần 2
+    expect(repetitionWarning(g)).toEqual({ loser: null });
+    g = playMove(g, horseShuffle[0]);
+    expect(repetitionWarning(g)).toEqual({ loser: null }); // thế sau nước 1 cũng đã lặp 2 lần
+  });
+
+  it('cảnh báo khi thế cờ lặp lần 2: bên chiếu dai sắp thua', () => {
+    let g = newGame('3k5/9/9/9/9/R8/9/9/9/5K3', 'r');
+    g = playMove(g, { from: sq(5, 0), to: sq(5, 3) });
+    g = playMove(g, { from: sq(0, 3), to: sq(0, 4) });
+    const cycle = [
+      { from: sq(5, 3), to: sq(5, 4) },
+      { from: sq(0, 4), to: sq(0, 3) },
+      { from: sq(5, 4), to: sq(5, 3) },
+      { from: sq(0, 3), to: sq(0, 4) },
+    ];
+    for (const m of cycle) g = playMove(g, m);
+    expect(g.result).toBeNull();
+    expect(repetitionWarning(g)).toEqual({ loser: 'r', reason: 'perpetual-check' });
+  });
+
+  // Xe Đỏ đuổi Mã Đen không được bảo vệ chạy qua lại giữa hai ô.
+  const chaseStart = '3k5/9/9/9/n4R3/9/9/9/9/4K4';
+  const chaseCycle = [
+    { from: sq(4, 0), to: sq(2, 1) },
+    { from: sq(4, 5), to: sq(4, 1) },
+    { from: sq(2, 1), to: sq(4, 0) },
+    { from: sq(4, 1), to: sq(4, 5) },
+  ];
+
+  it('đuổi dai: cảnh báo ở lần lặp 2, bên đuổi thua ở lần lặp 3', () => {
+    let g = newGame(chaseStart, 'b');
+    for (const m of chaseCycle) g = playMove(g, m);
+    expect(g.result).toBeNull();
+    expect(repetitionWarning(g)).toEqual({ loser: 'r', reason: 'perpetual-chase' });
+    for (const m of chaseCycle) g = playMove(g, m);
+    expect(g.result).toEqual({ winner: 'b', reason: 'perpetual-chase' });
+  });
+
+  it('đuổi quân có bảo vệ thì không tính, lặp 3 lần là hòa', () => {
+    // Xe Đen ở (0,0) bảo vệ ô (4,0), Xe Đen ở (2,8) bảo vệ ô (2,1).
+    let g = newGame('r2k5/9/8r/9/n4R3/9/9/9/9/4K4', 'b');
+    for (let i = 0; i < 2; i++) for (const m of chaseCycle) g = playMove(g, m);
+    expect(g.result).toEqual({ winner: null, reason: 'repetition' });
+  });
+
+  it('chasedBy: quân không được bảo vệ, quân có bảo vệ, Xe bị Mã đuổi', () => {
+    expect(chasedBy(boardFromFen('3k5/9/9/9/n4R3/9/9/9/9/4K4'), sq(4, 5))).toEqual([sq(4, 0)]);
+    expect(chasedBy(boardFromFen('r2k5/9/9/9/n4R3/9/9/9/9/4K4'), sq(4, 5))).toEqual([]);
+    // Mã Đỏ doạ hai Xe Đen bảo vệ lẫn nhau: Xe bị quân nhẹ hơn doạ vẫn tính là đuổi.
+    expect(sortSquares(chasedBy(boardFromFen('3k5/9/9/r8/2N6/r8/9/9/9/4K4'), sq(4, 2)))).toEqual([sq(3, 0), sq(5, 0)]);
+    // Tốt chưa qua sông không tính; Xe doạ Xe (doạ nhau hai chiều) không tính.
+    expect(chasedBy(boardFromFen('3k5/9/9/p4R3/9/9/9/9/9/4K4'), sq(3, 5))).toEqual([]);
+    expect(chasedBy(boardFromFen('3k5/9/9/9/r4R3/9/9/9/9/4K4'), sq(4, 5))).toEqual([]);
   });
 
   const quietHistory = (base: GameState) =>

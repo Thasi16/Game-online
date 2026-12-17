@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { onlineAvailable } from '../online/config';
+import { GuideButton } from './Guide';
 import { navigate, saveName, savedName } from './nav';
 
 const TOTAL_OPTIONS = [5, 10, 15, 20, 30]; // phút
@@ -152,6 +153,14 @@ export function Home() {
           <p className="muted">Hai người ngồi cùng một máy, không cần mạng.</p>
           <div className="actions">
             <button onClick={() => navigate({ page: 'local' })}>Chơi một máy</button>
+          </div>
+        </section>
+
+        <section className="card">
+          <h2>Mới chơi cờ tướng?</h2>
+          <p className="muted">Xem nhanh cách đi từng quân, khi nào hòa và khi nào bị xử thua.</p>
+          <div className="actions">
+            <GuideButton label="Xem hướng dẫn" />
           </div>
         </section>
       </div>
