@@ -14,11 +14,11 @@ export const useEmulator = env.VITE_FIREBASE_EMULATOR === '1';
 
 /** Cấu hình dự án Firebase thật của trang. */
 const PROJECT_CONFIG: FirebaseOptions = {
-  apiKey: '',
-  authDomain: '',
-  databaseURL: '',
-  projectId: '',
-  appId: '',
+  apiKey: 'AIzaSyBwYJ1R0SZOJt4obrtf6TcVtLIt5VDgsCU',
+  authDomain: 'game-online-5b112.firebaseapp.com',
+  databaseURL: 'https://game-online-5b112-default-rtdb.asia-southeast1.firebasedatabase.app',
+  projectId: 'game-online-5b112',
+  appId: '1:216782283107:web:b68919e5727ec0003b7356',
 };
 
 function readConfig(): FirebaseOptions | null {
