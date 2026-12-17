@@ -22,7 +22,7 @@ Vào Vercel, chọn "Add New Project", import repo này. Vercel tự nhận ra �
   - `moves.ts`: sinh nước đi, kiểm tra chiếu, lộ mặt tướng.
   - `game.ts`: trạng thái ván, đi quân, chiếu bí / hết nước, lịch sử, dựng lại ván từ danh sách nước.
   - `notation.ts`: ký hiệu nước đi tiếng Việt (vd "Pháo 2 bình 5").
-- `src/ui/`: giao diện React (bàn cờ SVG, lịch sử nước, quân bị ăn, xem lại).
+- `src/ui/`: giao diện React (bàn cờ SVG, quân bị ăn, đánh dấu nước vừa đi).
 
 ## Lộ trình
 
