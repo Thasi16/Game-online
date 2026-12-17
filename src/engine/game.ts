@@ -11,7 +11,9 @@ export type ResultReason =
   | 'repetition' // lặp lại thế cờ 3 lần -> hòa
   | 'move-limit' // 60 nước mỗi bên không ăn quân -> hòa
   | 'insufficient' // cả hai bên hết quân tấn công -> hòa
-  | 'agreement'; // hai bên đồng ý hòa
+  | 'agreement' // hai bên đồng ý hòa
+  | 'timeout' // hết giờ (chơi online)
+  | 'abandon'; // mất kết nối quá lâu (chơi online)
 
 export interface GameResult {
   /** null = hòa */
@@ -180,6 +182,12 @@ export function replay(moves: Move[], startFen: string = START_FEN, turn: Side =
   return moves.reduce(playMove, newGame(startFen, turn));
 }
 
+/** Bỏ `count` nước cuối (đi lại). */
+export function undoMoves(game: GameState, count: number): GameState {
+  const moves = game.history.map((h) => h.move);
+  return replay(moves.slice(0, Math.max(0, moves.length - count)), game.startFen, game.startTurn);
+}
+
 /** Thế cờ sau `ply` nước (0 = thế ban đầu). */
 export function boardAtPly(game: GameState, ply: number): Board {
   if (ply <= 0) return boardFromFen(game.startFen);
@@ -206,7 +214,7 @@ export interface GameRecord {
   manualResult: GameResult | null;
 }
 
-const MANUAL_REASONS: ResultReason[] = ['resign', 'agreement'];
+const MANUAL_REASONS: ResultReason[] = ['resign', 'agreement', 'timeout', 'abandon'];
 
 export function toRecord(game: GameState): GameRecord {
   return {
