@@ -70,6 +70,56 @@ function positionKey(fen: string, turn: Side): string {
   return `${fen} ${turn}`;
 }
 
+interface RepetitionInfo {
+  /** Thế cờ hiện tại đã xuất hiện bao nhiêu lần (tính cả lần này). */
+  count: number;
+  /** Bên chiếu ở mọi nước trong vòng lặp (chỉ khi bên kia không như vậy), hoặc null. */
+  perpetual: Side | null;
+}
+
+/** Đếm số lần thế cờ hiện tại đã xuất hiện và xét chiếu dai trong vòng lặp gần nhất. */
+function repetitionInfo(game: Pick<GameState, 'history' | 'startFen' | 'startTurn'>): RepetitionInfo | null {
+  const { history, startTurn } = game;
+  if (history.length === 0) return null;
+  // Vị trí thứ i (0 = ban đầu) và bên đến lượt ở vị trí đó.
+  const keyAt = (i: number) => {
+    const fen = i === 0 ? boardToFen(boardFromFen(game.startFen)) : history[i - 1].fenAfter;
+    return positionKey(fen, i % 2 === 0 ? startTurn : opposite(startTurn));
+  };
+  const last = history.length;
+  const current = keyAt(last);
+  const occurrences: number[] = [];
+  for (let i = 0; i <= last; i++) if (keyAt(i) === current) occurrences.push(i);
+  if (occurrences.length < 2) return { count: occurrences.length, perpetual: null };
+
+  // Các nước trong vòng lặp: từ lần xuất hiện đầu (trong tối đa 3 lần gần nhất) tới giờ.
+  const from = occurrences[Math.max(0, occurrences.length - REPETITION_COUNT)];
+  const cycle = history.slice(from, last);
+  const perpetual = (side: Side) => {
+    const own = cycle.filter((h) => h.side === side);
+    return own.length > 0 && own.every((h) => h.check);
+  };
+  const r = perpetual('r');
+  const b = perpetual('b');
+  return { count: occurrences.length, perpetual: r === b ? null : r ? 'r' : 'b' };
+}
+
+export interface RepetitionWarning {
+  /** Nếu lặp thêm lần nữa: bên này bị xử thua vì chiếu dai; null = xử hòa. */
+  loser: Side | null;
+}
+
+/**
+ * Cảnh báo khi thế cờ hiện tại đã lặp lại 2 lần: lặp thêm một lần nữa thì ván sẽ
+ * bị xử (hòa, hoặc bên chiếu dai thua). Trả về null nếu chưa cần cảnh báo.
+ */
+export function repetitionWarning(game: GameState): RepetitionWarning | null {
+  if (game.result) return null;
+  const rep = repetitionInfo(game);
+  if (!rep || rep.count !== REPETITION_COUNT - 1) return null;
+  return { loser: rep.perpetual };
+}
+
 /** Có quân tấn công được (Xe, Mã, Pháo, Tốt) hay không. */
 function hasAttackers(board: Board): boolean {
   return board.some((row) => row.some((p) => p !== null && 'RHCP'.includes(p.type)));
@@ -94,31 +144,10 @@ function computeResult(game: Pick<GameState, 'board' | 'turn' | 'history' | 'sta
     return { winner: opposite(turn), reason: isInCheck(board, turn) ? 'checkmate' : 'stalemate' };
   }
 
-  if (history.length > 0) {
-    // Vị trí thứ i (0 = ban đầu) và bên đến lượt ở vị trí đó.
-    const startTurn = game.startTurn;
-    const keyAt = (i: number) => {
-      const fen = i === 0 ? boardToFen(boardFromFen(game.startFen)) : history[i - 1].fenAfter;
-      return positionKey(fen, i % 2 === 0 ? startTurn : opposite(startTurn));
-    };
-    const last = history.length;
-    const current = keyAt(last);
-    const occurrences: number[] = [];
-    for (let i = 0; i <= last; i++) if (keyAt(i) === current) occurrences.push(i);
-
-    if (occurrences.length >= REPETITION_COUNT) {
-      // Các nước trong vòng lặp: từ lần xuất hiện đầu (trong 3 lần gần nhất) tới giờ.
-      const from = occurrences[occurrences.length - REPETITION_COUNT];
-      const cycle = history.slice(from, last);
-      const perpetual = (side: Side) => {
-        const own = cycle.filter((h) => h.side === side);
-        return own.length > 0 && own.every((h) => h.check);
-      };
-      const r = perpetual('r');
-      const b = perpetual('b');
-      if (r !== b) return { winner: r ? 'b' : 'r', reason: 'perpetual-check' };
-      return { winner: null, reason: 'repetition' };
-    }
+  const rep = repetitionInfo(game);
+  if (rep && rep.count >= REPETITION_COUNT) {
+    if (rep.perpetual) return { winner: opposite(rep.perpetual), reason: 'perpetual-check' };
+    return { winner: null, reason: 'repetition' };
   }
 
   let quiet = 0;

@@ -1,5 +1,5 @@
-import type { JSX } from 'react';
-import { Board, COLS, Move, ROWS, Side, Square, fileNumber, findKing, sameSquare } from '../engine';
+import { JSX, PointerEvent as ReactPointerEvent, useRef, useState } from 'react';
+import { Board, COLS, Move, Piece, ROWS, Side, Square, fileNumber, findKing, sameSquare } from '../engine';
 import { pieceLabel } from './pieces';
 
 const CELL = 60;
@@ -17,6 +17,73 @@ interface Props {
   checkSide: Side | null;
   interactive: boolean;
   onSquareClick: (sq: Square) => void;
+  /** Quân ở ô này có kéo được không (quân của bên đang đi). Không truyền = không kéo thả. */
+  canDrag?: (sq: Square) => boolean;
+  /** Bắt đầu kéo một quân: chọn quân đó để hiện các ô đi được. */
+  onSelect?: (sq: Square) => void;
+  /** Thả quân đang kéo xuống ô `to`. */
+  onDrop?: (from: Square, to: Square) => void;
+}
+
+interface Placed {
+  id: number;
+  piece: Piece;
+  r: number;
+  c: number;
+}
+
+/**
+ * Gán cho mỗi quân một số id cố định giữa các lần vẽ, để quân di chuyển thì
+ * phần tử SVG cũ được dời đi (có hiệu ứng trượt) thay vì vẽ quân mới.
+ * Quân ở nguyên ô giữ id; quân mới xuất hiện được ghép với quân cùng loại vừa biến mất.
+ */
+function trackPieces(prev: Placed[], board: Board, nextId: { n: number }): Placed[] {
+  const prevAt = new Map(prev.map((p) => [p.r * COLS + p.c, p]));
+  const out: Placed[] = [];
+  const unmatched: Square[] = [];
+  const used = new Set<number>();
+  for (let r = 0; r < ROWS; r++)
+    for (let c = 0; c < COLS; c++) {
+      const piece = board[r][c];
+      if (!piece) continue;
+      const old = prevAt.get(r * COLS + c);
+      if (old && old.piece.side === piece.side && old.piece.type === piece.type) {
+        out.push({ id: old.id, piece, r, c });
+        used.add(old.id);
+      } else unmatched.push({ r, c });
+    }
+  const gone = prev.filter((p) => !used.has(p.id));
+  for (const { r, c } of unmatched) {
+    const piece = board[r][c]!;
+    let best = -1;
+    let bestDist = Infinity;
+    gone.forEach((g, i) => {
+      if (g.piece.side !== piece.side || g.piece.type !== piece.type) return;
+      const d = Math.abs(g.r - r) + Math.abs(g.c - c);
+      if (d < bestDist) {
+        bestDist = d;
+        best = i;
+      }
+    });
+    const id = best >= 0 ? gone.splice(best, 1)[0].id : nextId.n++;
+    out.push({ id, piece, r, c });
+  }
+  return out.sort((a, b) => a.id - b.id);
+}
+
+/** Kéo quá bao nhiêu đơn vị (toạ độ bàn cờ) thì tính là kéo thả chứ không phải bấm. */
+const DRAG_THRESHOLD = 8;
+
+interface Drag {
+  from: Square;
+  /** Bấm vào quân kéo được; false = chỉ là bấm vào ô. */
+  draggable: boolean;
+  pointerId: number;
+  x0: number;
+  y0: number;
+  x: number;
+  y: number;
+  active: boolean;
 }
 
 export function BoardView({
@@ -28,7 +95,19 @@ export function BoardView({
   checkSide,
   interactive,
   onSquareClick,
+  canDrag,
+  onSelect,
+  onDrop,
 }: Props) {
+  const svgRef = useRef<SVGSVGElement>(null);
+  const tracked = useRef<{ board: Board | null; placed: Placed[]; next: { n: number } }>({ board: null, placed: [], next: { n: 1 } });
+  if (tracked.current.board !== board) {
+    tracked.current.placed = trackPieces(tracked.current.placed, board, tracked.current.next);
+    tracked.current.board = board;
+  }
+  const placed = tracked.current.placed;
+  const [drag, setDrag] = useState<Drag | null>(null);
+
   // Đổi toạ độ thật -> toạ độ vẽ (khi lật bàn thì xoay 180°).
   const x = (c: number) => PAD + CELL * (flipped ? COLS - 1 - c : c);
   const y = (r: number) => PAD + CELL * (flipped ? ROWS - 1 - r : r);
@@ -58,31 +137,80 @@ export function BoardView({
   const bottomSide: Side = flipped ? 'b' : 'r';
   const checkedKing = checkSide ? findKing(board, checkSide) : null;
 
-  const pieces: JSX.Element[] = [];
-  for (let r = 0; r < ROWS; r++)
-    for (let c = 0; c < COLS; c++) {
-      const p = board[r][c];
-      if (!p) continue;
-      const isSel = selected && selected.r === r && selected.c === c;
-      const inCheck = checkedKing && checkedKing.r === r && checkedKing.c === c;
-      pieces.push(
-        <g
-          key={`${r}-${c}`}
-          className={`piece side-${p.side}${isSel ? ' selected' : ''}${inCheck ? ' in-check' : ''}`}
-          transform={`translate(${x(c)} ${y(r)})`}
-        >
-          <circle r={R} className="piece-outer" />
-          <circle r={R - 4} className="piece-inner" />
-          <text dy="0.36em" className="label-han">
-            {pieceLabel(p)}
-          </text>
-        </g>,
-      );
+  // Toạ độ trên màn hình -> toạ độ trong SVG -> ô cờ.
+  function toSvg(e: { clientX: number; clientY: number }): { x: number; y: number } | null {
+    const svg = svgRef.current;
+    const m = svg?.getScreenCTM();
+    if (!svg || !m) return null;
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
+    return { x: p.x, y: p.y };
+  }
+  function squareAt(px: number, py: number): Square | null {
+    const vc = Math.round((px - PAD) / CELL);
+    const vr = Math.round((py - PAD) / CELL);
+    if (vc < 0 || vc >= COLS || vr < 0 || vr >= ROWS) return null;
+    return flipped ? { r: ROWS - 1 - vr, c: COLS - 1 - vc } : { r: vr, c: vc };
+  }
+
+  function onPointerDown(e: ReactPointerEvent<SVGSVGElement>) {
+    if (!interactive || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const p = toSvg(e);
+    const sq = p && squareAt(p.x, p.y);
+    if (!p || !sq) return;
+    const draggable = !!canDrag?.(sq);
+    // Chỉ giữ con trỏ khi bấm vào quân kéo được; ô khác vẫn cuộn trang bình thường trên điện thoại.
+    if (draggable) e.currentTarget.setPointerCapture(e.pointerId);
+    setDrag({ from: sq, draggable, pointerId: e.pointerId, x0: p.x, y0: p.y, x: p.x, y: p.y, active: false });
+  }
+  function onPointerMove(e: ReactPointerEvent<SVGSVGElement>) {
+    if (!drag || !drag.draggable || e.pointerId !== drag.pointerId) return;
+    const p = toSvg(e);
+    if (!p) return;
+    const active = drag.active || Math.hypot(p.x - drag.x0, p.y - drag.y0) > DRAG_THRESHOLD;
+    if (active && !drag.active) onSelect?.(drag.from);
+    setDrag({ ...drag, x: p.x, y: p.y, active });
+  }
+  function onPointerUp(e: ReactPointerEvent<SVGSVGElement>) {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    setDrag(null);
+    const p = toSvg(e);
+    const sq = p && squareAt(p.x, p.y);
+    if (!drag.active) {
+      // Một cú bấm bình thường (bấm chọn quân, bấm ô đến).
+      if (sq && sameSquare(sq, drag.from)) onSquareClick(sq);
+      return;
     }
+    if (sq && !sameSquare(sq, drag.from)) onDrop?.(drag.from, sq);
+  }
+
+  const dragging = drag?.active ? drag : null;
+  // Quân đang kéo vẽ sau cùng để nằm trên các quân khác.
+  const order = dragging ? [...placed].sort((a, b) => Number(a.r === dragging.from.r && a.c === dragging.from.c) - Number(b.r === dragging.from.r && b.c === dragging.from.c)) : placed;
+  const pieces: JSX.Element[] = order.map(({ id, piece: p, r, c }) => {
+    const isSel = selected && selected.r === r && selected.c === c;
+    const inCheck = checkedKing && checkedKing.r === r && checkedKing.c === c;
+    const isDragged = dragging && dragging.from.r === r && dragging.from.c === c;
+    const tx = isDragged ? dragging.x : x(c);
+    const ty = isDragged ? dragging.y : y(r);
+    return (
+      <g
+        key={id}
+        className={`piece side-${p.side}${isSel ? ' selected' : ''}${inCheck ? ' in-check' : ''}${isDragged ? ' dragging' : ''}`}
+        style={{ transform: `translate(${tx}px, ${ty}px)` }}
+      >
+        <circle r={R} className="piece-outer" />
+        <circle r={R - 4} className="piece-inner" />
+        <text dy="0.36em" className="label-han">
+          {pieceLabel(p)}
+        </text>
+      </g>
+    );
+  });
 
   const hit: JSX.Element[] = [];
   for (let r = 0; r < ROWS; r++)
-    for (let c = 0; c < COLS; c++)
+    for (let c = 0; c < COLS; c++) {
+      const draggable = !!canDrag?.({ r, c });
       hit.push(
         <rect
           key={`hit${r}-${c}`}
@@ -90,15 +218,22 @@ export function BoardView({
           y={y(r) - CELL / 2}
           width={CELL}
           height={CELL}
-          className="hit"
+          className={`hit${draggable ? ' draggable' : ''}`}
           data-sq={`${r}${c}`}
-          onClick={() => onSquareClick({ r, c })}
         />,
       );
+    }
+
+  const hoverSq = dragging ? squareAt(dragging.x, dragging.y) : null;
 
   return (
     <svg
-      className={`board${interactive ? '' : ' readonly'}`}
+      ref={svgRef}
+      className={`board${interactive ? '' : ' readonly'}${dragging ? ' is-dragging' : ''}`}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={() => setDrag(null)}
       viewBox={`0 0 ${W} ${H}`}
       role="img"
       aria-label="Bàn cờ tướng"
@@ -136,6 +271,10 @@ export function BoardView({
             className={i === 0 ? 'last-from' : 'last-to'}
           />
         ))}
+
+      {hoverSq && isTarget(targets, hoverSq) && (
+        <rect x={x(hoverSq.c) - CELL / 2} y={y(hoverSq.r) - CELL / 2} width={CELL} height={CELL} rx={10} className="drop-hover" />
+      )}
 
       {pieces}
 

@@ -10,30 +10,52 @@ import {
   newGame,
   opposite,
   playMove,
+  repetitionWarning,
   resign,
   sameSquare,
+  undoMoves,
 } from '../engine';
 import { BoardView, isTarget } from './BoardView';
+import { GuideButton } from './Guide';
 import { navigate } from './nav';
-import { CapturedRow, SIDE_NAME, resultText } from './shared';
+import { materialLead } from './pieces';
+import {
+  CapturedRow,
+  FOCUS_KEY,
+  GameOverDialog,
+  RepetitionNote,
+  SIDE_NAME,
+  SoundToggle,
+  resultText,
+  useStoredFlag,
+} from './shared';
+import { useGameSounds } from './sounds';
 import { loadGame, saveGame } from './storage';
 
 /** Hành động đang chờ xác nhận. */
 type Pending = 'new' | 'resign' | 'draw' | null;
+
+/** Kết quả do người chơi bấm (xin thua, đồng ý hòa): đi lại sẽ không gỡ được. */
+const MANUAL = ['resign', 'agreement'];
 
 export function App() {
   const [game, setGame] = useState<GameState>(loadGame);
   const [selected, setSelected] = useState<Square | null>(null);
   const [flipped, setFlipped] = useState(false);
   const [pending, setPending] = useState<Pending>(null);
+  const [focus, setFocus] = useStoredFlag(FOCUS_KEY);
+  /** Ván đã kết thúc mà người chơi bấm "Đóng" hộp kết quả (khoá theo số nước + lý do). */
+  const [dismissed, setDismissed] = useState<string | null>(null);
 
   // Lưu ván sau mỗi thay đổi để tải lại trang không bị mất.
   useEffect(() => saveGame(game), [game]);
+  useGameSounds(game);
 
   const board = game.board;
   const lastMove = game.history.length > 0 ? game.history[game.history.length - 1].move : null;
   const checkSide = isInCheck(board, game.turn) ? game.turn : null;
   const captured = useMemo(() => capturedUntil(game), [game]);
+  const warning = useMemo(() => repetitionWarning(game), [game]);
 
   const interactive = !game.result;
   const targets = useMemo(
@@ -41,20 +63,35 @@ export function App() {
     [selected, interactive, board],
   );
 
+  function play(from: Square, to: Square) {
+    setGame(playMove(game, { from, to }));
+    setSelected(null);
+    setPending(null);
+  }
+
   function onSquareClick(sq: Square) {
     if (!interactive) return;
     const p = board[sq.r][sq.c];
-    if (selected && isTarget(targets, sq)) {
-      setGame(playMove(game, { from: selected, to: sq }));
-      setSelected(null);
-      setPending(null);
-      return;
-    }
+    if (selected && isTarget(targets, sq)) return play(selected, sq);
     if (p && p.side === game.turn) {
       setSelected(selected && sameSquare(selected, sq) ? null : sq);
     } else {
       setSelected(null);
     }
+  }
+
+  function onDrop(from: Square, to: Square) {
+    if (legalTargets(board, from).some((t) => sameSquare(t, to))) play(from, to);
+    else setSelected(from);
+  }
+
+  const canUndo = game.history.length > 0 && !(game.result && MANUAL.includes(game.result.reason));
+  function undo() {
+    if (!canUndo) return;
+    setGame(undoMoves(game, 1));
+    setDismissed(null);
+    setSelected(null);
+    setPending(null);
   }
 
   function confirmPending() {
@@ -65,12 +102,17 @@ export function App() {
     setSelected(null);
   }
 
+  function startNew() {
+    setGame(newGame());
+    setDismissed(null);
+    setSelected(null);
+    setPending(null);
+  }
+
   function onNewGame() {
     // Ván chưa đi nước nào hoặc đã xong thì không cần hỏi lại.
-    if (game.history.length === 0 || game.result) {
-      setGame(newGame());
-      setSelected(null);
-    } else setPending('new');
+    if (game.history.length === 0 || game.result) startNew();
+    else setPending('new');
   }
 
   const me = SIDE_NAME[game.turn];
@@ -87,20 +129,38 @@ export function App() {
   const status = game.result
     ? resultText(game.result)
     : `Lượt ${SIDE_NAME[game.turn]}${checkSide ? ' · Đang bị chiếu!' : ''}`;
+  const statusBox = (
+    <div className={`status${game.result ? ' over' : ''}${checkSide ? ' check' : ''}`}>
+      {!game.result && <span className={`turn-dot side-${game.turn}`} />}
+      {status}
+    </div>
+  );
+
+  const resultKey = game.result ? `${game.history.length}-${game.result.reason}` : null;
 
   return (
-    <div className="app">
+    <div className={`app${focus ? ' focus' : ''}`}>
       <header>
         <button className="link" onClick={() => navigate({ page: 'home' })}>
           ← Trang chủ
         </button>
         <h1>Cờ Tướng</h1>
         <span className="subtitle">Chơi hai người trên cùng một máy</span>
+        <GuideButton className="link guide-link" />
       </header>
+
+      <div className="focus-bar">
+        {statusBox}
+        <button onClick={undo} disabled={!canUndo}>
+          ↶ Đi lại
+        </button>
+        <button onClick={() => setFocus(false)}>Thoát chế độ tập trung</button>
+        <RepetitionNote warning={warning} />
+      </div>
 
       <main>
         <section className="board-area">
-          <CapturedRow side={topSide} pieces={captured[topSide]} />
+          <CapturedRow side={topSide} pieces={captured[topSide]} lead={materialLead(captured, topSide)} />
           <BoardView
             board={board}
             flipped={flipped}
@@ -110,15 +170,16 @@ export function App() {
             checkSide={checkSide}
             interactive={interactive}
             onSquareClick={onSquareClick}
+            canDrag={(sq) => board[sq.r][sq.c]?.side === game.turn}
+            onSelect={setSelected}
+            onDrop={onDrop}
           />
-          <CapturedRow side={bottomSide} pieces={captured[bottomSide]} />
+          <CapturedRow side={bottomSide} pieces={captured[bottomSide]} lead={materialLead(captured, bottomSide)} />
         </section>
 
         <aside className="panel">
-          <div className={`status${game.result ? ' over' : ''}${checkSide ? ' check' : ''}`}>
-            {!game.result && <span className={`turn-dot side-${game.turn}`} />}
-            {status}
-          </div>
+          {statusBox}
+          <RepetitionNote warning={warning} />
 
           {pending ? (
             <div className="confirm">
@@ -133,6 +194,9 @@ export function App() {
           ) : (
             <>
               <div className="actions">
+                <button onClick={undo} disabled={!canUndo} title="Bỏ nước vừa đi">
+                  ↶ Đi lại
+                </button>
                 <button onClick={onNewGame}>Ván mới</button>
                 <button onClick={() => setFlipped((f) => !f)}>Lật bàn cờ</button>
               </div>
@@ -146,8 +210,25 @@ export function App() {
               )}
             </>
           )}
+
+          <div className="actions">
+            <SoundToggle />
+            <button onClick={() => setFocus(true)} title="Ẩn bảng bên, phóng to bàn cờ">
+              Chế độ tập trung
+            </button>
+          </div>
         </aside>
       </main>
+
+      {game.result && dismissed !== resultKey && (
+        <GameOverDialog result={game.result} onClose={() => setDismissed(resultKey)}>
+          <button className="primary" onClick={startNew}>
+            Ván mới
+          </button>
+          {canUndo && <button onClick={undo}>↶ Đi lại</button>}
+          <button onClick={() => setDismissed(resultKey)}>Đóng</button>
+        </GameOverDialog>
+      )}
     </div>
   );
 }

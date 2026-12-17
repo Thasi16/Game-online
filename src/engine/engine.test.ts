@@ -22,6 +22,7 @@ import {
   opposite,
   playMove,
   replay,
+  repetitionWarning,
 } from './index';
 
 const sq = (r: number, c: number) => ({ r, c });
@@ -187,6 +188,32 @@ describe('lặp nước và hòa', () => {
     for (let i = 0; i < 2 && !g.result; i++) for (const m of cycle) if (!g.result) g = playMove(g, m);
     expect(g.result).toEqual({ winner: 'b', reason: 'perpetual-check' });
     expect(g.history.filter((h) => h.side === 'r').every((h) => h.check)).toBe(true);
+  });
+
+  it('cảnh báo khi thế cờ lặp lần 2: hòa', () => {
+    let g = newGame();
+    expect(repetitionWarning(g)).toBeNull();
+    for (const m of horseShuffle.slice(0, 3)) g = playMove(g, m);
+    expect(repetitionWarning(g)).toBeNull();
+    g = playMove(g, horseShuffle[3]); // về lại thế ban đầu lần 2
+    expect(repetitionWarning(g)).toEqual({ loser: null });
+    g = playMove(g, horseShuffle[0]);
+    expect(repetitionWarning(g)).toEqual({ loser: null }); // thế sau nước 1 cũng đã lặp 2 lần
+  });
+
+  it('cảnh báo khi thế cờ lặp lần 2: bên chiếu dai sắp thua', () => {
+    let g = newGame('3k5/9/9/9/9/R8/9/9/9/5K3', 'r');
+    g = playMove(g, { from: sq(5, 0), to: sq(5, 3) });
+    g = playMove(g, { from: sq(0, 3), to: sq(0, 4) });
+    const cycle = [
+      { from: sq(5, 3), to: sq(5, 4) },
+      { from: sq(0, 4), to: sq(0, 3) },
+      { from: sq(5, 4), to: sq(5, 3) },
+      { from: sq(0, 3), to: sq(0, 4) },
+    ];
+    for (const m of cycle) g = playMove(g, m);
+    expect(g.result).toBeNull();
+    expect(repetitionWarning(g)).toEqual({ loser: 'r' });
   });
 
   const quietHistory = (base: GameState) =>
