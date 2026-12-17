@@ -163,3 +163,36 @@ describe('chuẩn hoá dữ liệu Firebase', () => {
     expect(normalizeTable(null)).toEqual(emptyTable());
   });
 });
+
+describe('phòng cờ vua', () => {
+  const C: RoomSettings = { ...S, game: 'chess' };
+  function chess(): Table {
+    return sit(sit(emptyTable(), A, 'r', C, 0), B, 'b', C, 0);
+  }
+
+  it('bắt đầu ván cờ vua, Trắng (ghế r) đi trước', () => {
+    const t = chess();
+    expect(t.game?.kind).toBe('chess');
+    expect(t.game?.startFen).toBe('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
+    expect(() => move(t, 'b', '1434', C, 0)).toThrow('Chưa đến lượt');
+    expect(() => move(t, 'a', '6433', C, 0)).toThrow(ActionError);
+  });
+
+  it('chiếu hết kết thúc ván, người thắng là ghế Đen', () => {
+    let t = chess();
+    for (const [i, m] of ['6555', '1424', '6646', '0347'].entries()) t = move(t, i % 2 ? 'b' : 'a', m, C, 0);
+    expect(t.game?.result).toEqual({ winner: 'b', reason: 'checkmate' });
+    expect(t.seats).toEqual({});
+  });
+
+  it('phong cấp được lưu kèm quân chọn; nước thường bỏ phần thừa', () => {
+    let t = chess();
+    t = move(t, 'a', '6444Q', C, 0);
+    expect(t.game?.moves).toEqual(['6444']);
+  });
+
+  it('đọc lại dữ liệu phòng cũ (không có loại cờ) là cờ tướng', () => {
+    const t = normalizeTable({ gameNo: 1, game: { clock: { r: 1, b: 1, turnStart: 0 }, players: { r: 'a', b: 'b' } } });
+    expect(t.game?.kind).toBe('xiangqi');
+  });
+});

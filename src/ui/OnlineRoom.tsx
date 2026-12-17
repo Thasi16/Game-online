@@ -1,9 +1,10 @@
-import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { GameState, Side, Square, capturedUntil, isInCheck, legalTargets, newGame, opposite, playMove, repetitionWarning, sameSquare } from '../engine';
+import { FormEvent, useEffect, useRef, useState } from 'react';
+import { Side, opposite } from '../engine';
 import { useChat, useRoom, useServerNow, useUid } from '../online/hooks';
 import { ChatMessage, NAME_MAX, Room, enterRoom, leaveRoom, markOffline, sendChat, tableAction } from '../online/room';
 import {
   ActionError,
+  GameKind,
   OnlineGame,
   RoomSettings,
   Seat,
@@ -13,8 +14,6 @@ import {
   claimAbandon,
   claimTimeout,
   clockView,
-  decodeMove,
-  gameState,
   isPlaying,
   makeOffer,
   move,
@@ -24,21 +23,12 @@ import {
   sit,
   standUp,
 } from '../online/table';
-import { BoardView, isTarget } from './BoardView';
 import { navigate, saveName, savedName } from './nav';
 import { GuideButton } from './Guide';
-import { materialLead } from './pieces';
-import {
-  CapturedRow,
-  FOCUS_KEY,
-  GameOverDialog,
-  RepetitionNote,
-  SIDE_NAME,
-  SoundToggle,
-  resultText,
-  useStoredFlag,
-} from './shared';
-import { useGameSounds } from './sounds';
+import { ChessGuideButton } from './chess/ChessGuide';
+import { useChessPane } from './chess/ChessPane';
+import { FOCUS_KEY, GameOverDialog, SoundToggle, useStoredFlag } from './shared';
+import { useXiangqiPane } from './XiangqiPane';
 
 /** Rời phòng khi trang này bị đóng (chuyển trang). Hoãn một chút để React StrictMode gắn lại không bị tính là rời. */
 let pendingLeave: { code: string; timer: number } | null = null;
@@ -61,7 +51,7 @@ function NamePrompt({ code, onDone }: { code: string; onDone: (n: string) => voi
   return (
     <div className="app home">
       <header>
-        <h1>Cờ Tướng Online</h1>
+        <h1>Phòng cờ online</h1>
         <span className="subtitle">Phòng {code}</span>
       </header>
       <form className="card narrow" onSubmit={submit}>
@@ -84,28 +74,10 @@ function fmt(ms: number): string {
 }
 
 function settingsText(s: RoomSettings): string {
-  const parts = [`${s.totalMs / 60_000} phút mỗi bên`];
+  const parts = [s.game === 'chess' ? 'Cờ vua' : 'Cờ tướng', `${s.totalMs / 60_000} phút mỗi bên`];
   parts.push(s.perMoveMs ? `${s.perMoveMs / 1000} giây mỗi nước` : 'không giới hạn mỗi nước');
   if (s.incMs) parts.push(`+${s.incMs / 1000} giây mỗi nước`);
   return parts.join(' · ');
-}
-
-/** Dựng trạng thái ván, tận dụng kết quả lần trước khi chỉ có thêm một nước. */
-function useGameState(g: OnlineGame | null): GameState | null {
-  const cache = useRef<{ key: string; state: GameState } | null>(null);
-  return useMemo(() => {
-    if (!g) return null;
-    const keyOf = (moves: string[]) => `${g.startFen}|${moves.join(',')}`;
-    const key = keyOf(g.moves);
-    const prev = cache.current;
-    let base: GameState;
-    if (prev?.key === key) base = prev.state;
-    else if (prev && g.moves.length > 0 && prev.key === keyOf(g.moves.slice(0, -1))) {
-      base = playMove(prev.state, decodeMove(g.moves[g.moves.length - 1]));
-    } else base = gameState({ ...g, result: null });
-    cache.current = { key, state: base };
-    return g.result ? { ...base, result: g.result } : base;
-  }, [g]);
 }
 
 function RoomView({ code, name }: { code: string; name: string }) {
@@ -159,7 +131,7 @@ function Message({ text }: { text: string }) {
   return (
     <div className="app home">
       <header>
-        <h1>Cờ Tướng Online</h1>
+        <h1>Phòng cờ online</h1>
       </header>
       <section className="card narrow">
         <p>{text}</p>
@@ -182,11 +154,10 @@ interface ScreenProps {
 function RoomScreen({ room, uid, name, chat, now }: ScreenProps) {
   const { code, settings, members, table } = room;
   const g = table.game;
-  const state = useGameState(g);
+  const kind: GameKind = settings.game === 'chess' ? 'chess' : 'xiangqi';
   const playing = isPlaying(table);
   const mySide = sideOf(table, uid);
 
-  const [selected, setSelected] = useState<Square | null>(null);
   const [error, setError] = useState('');
   const [confirm, setConfirm] = useState<'resign' | 'leave' | null>(null);
   const [copied, setCopied] = useState(false);
@@ -197,7 +168,6 @@ function RoomScreen({ room, uid, name, chat, now }: ScreenProps) {
   const [focusPref, setFocus] = useStoredFlag(FOCUS_KEY);
   /** Số ván mà mình đã đóng hộp kết quả. */
   const [dismissedGame, setDismissedGame] = useState<number | null>(null);
-  useGameSounds(state);
 
   /** Ván mình đã ngồi chơi (để hộp kết quả nói "Bạn thắng/thua"). */
   const [myGame, setMyGame] = useState<{ no: number; side: Side } | null>(null);
@@ -232,41 +202,20 @@ function RoomScreen({ room, uid, name, chat, now }: ScreenProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [now, table, members, settings]);
 
-  // Bỏ chọn quân khi thế cờ thay đổi.
-  useEffect(() => setSelected(null), [g?.moves.length, g?.result]);
-
-  const board = state?.board ?? newGame().board;
-  const lastMove = state && state.history.length > 0 ? state.history[state.history.length - 1].move : null;
-  const checkSide = state && !state.result && isInCheck(board, state.turn) ? state.turn : null;
-  const captured = useMemo(() => (state ? capturedUntil(state) : { r: [], b: [] }), [state]);
-  const myTurn = playing && !!state && mySide === state.turn;
-  const targets = useMemo(() => (selected && myTurn ? legalTargets(board, selected) : []), [selected, myTurn, board]);
-  const warning = useMemo(() => (state && playing ? repetitionWarning(state) : null), [state, playing]);
-
-  function onSquareClick(sq: Square) {
-    if (!myTurn) return;
-    const p = board[sq.r][sq.c];
-    if (selected && isTarget(targets, sq)) {
-      const m = { from: selected, to: sq };
-      setSelected(null);
-      act((t, n) => move(t, uid, m, settings, n));
-      return;
-    }
-    if (p && p.side === mySide) setSelected(selected && sameSquare(selected, sq) ? null : sq);
-    else setSelected(null);
-  }
-
-  function onDrop(from: Square, to: Square) {
-    if (!myTurn) return;
-    if (!legalTargets(board, from).some((t) => sameSquare(t, to))) return setSelected(from);
-    setSelected(null);
-    act((t, n) => move(t, uid, { from, to }, settings, n));
-  }
+  // Phần riêng của từng loại cờ (bàn cờ, quân bị ăn...). Cả hai hook luôn được gọi, chỉ một cái hoạt động.
+  const paneArgs = { g, playing, mySide, onMove: (m: string) => act((t, n) => move(t, uid, m, settings, n)) };
+  const xiangqi = useXiangqiPane({ ...paneArgs, active: kind === 'xiangqi' });
+  const chess = useChessPane({ ...paneArgs, active: kind === 'chess' });
+  const pane = kind === 'chess' ? chess : xiangqi;
+  const sn = pane.sideName;
+  const myTurn = playing && !!pane.turn && mySide === pane.turn;
+  const checkSide = pane.check;
 
   const viewSide = mySide ?? lastSide ?? 'r';
   const flipped = (viewSide === 'b') !== manualFlip;
   const topSide: Side = flipped ? 'r' : 'b';
   const bottomSide = opposite(topSide);
+  const Guide = kind === 'chess' ? ChessGuideButton : GuideButton;
 
   const names: Record<Side, string> = {
     r: table.seats.r?.name ?? (g?.result ? g.players.r : ''),
@@ -286,7 +235,7 @@ function RoomScreen({ room, uid, name, chat, now }: ScreenProps) {
       pendingLeave = null;
     }
     await leaveRoom(code).catch(() => {});
-    navigate({ page: 'home' });
+    navigate({ page: 'lobby', game: kind });
   }
 
   async function copyLink() {
@@ -301,8 +250,8 @@ function RoomScreen({ room, uid, name, chat, now }: ScreenProps) {
   }
 
   let status: string;
-  if (g?.result) status = resultText(g.result, g.players);
-  else if (playing && state) status = `Lượt ${SIDE_NAME[state.turn]} (${names[state.turn]})${myTurn ? ' · đến lượt bạn' : ''}${checkSide ? ' · Đang bị chiếu!' : ''}`;
+  if (g?.result) status = pane.resultText(g.result, g.players);
+  else if (playing && pane.turn) status = `Lượt ${sn[pane.turn]} (${names[pane.turn]})${myTurn ? ' · đến lượt bạn' : ''}${checkSide ? ' · Đang bị chiếu!' : ''}`;
   else status = 'Đang chờ đủ 2 người chơi';
 
   const online = Object.entries(members).filter(([id, m]) => m.online || sideOf(table, id));
@@ -312,13 +261,13 @@ function RoomScreen({ room, uid, name, chat, now }: ScreenProps) {
   const focus = focusPref && playing && !needsAnswer && !confirm;
   const statusBox = (
     <div className={`status${g?.result ? ' over' : ''}${checkSide ? ' check' : ''}`}>
-      {playing && state && <span className={`turn-dot side-${state.turn}`} />}
+      {playing && pane.turn && <span className={`turn-dot side-${pane.turn}`} />}
       {status}
     </div>
   );
 
   return (
-    <div className={`app room${focus ? ' focus' : ''}`}>
+    <div className={`app room${kind === 'chess' ? ' chess' : ''}${focus ? ' focus' : ''}`}>
       <header>
         <button className="link" onClick={leave}>
           ← Rời phòng
@@ -330,40 +279,28 @@ function RoomScreen({ room, uid, name, chat, now }: ScreenProps) {
           {copied ? 'Đã chép link!' : 'Sao chép link mời'}
         </button>
         <span className="subtitle">{settingsText(settings)}</span>
-        <GuideButton className="link guide-link" />
+        <Guide className="link guide-link" />
       </header>
 
       <div className="focus-bar">
         {statusBox}
         <button onClick={() => setFocus(false)}>Thoát chế độ tập trung</button>
-        <RepetitionNote warning={warning} names={names} />
+        {pane.warning}
       </div>
       {focus && error && <p className="error focus-error">{error}</p>}
 
       <main>
         <section className="board-area">
-          <PlayerBar side={topSide} name={names[topSide]} me={mySide === topSide} seat={table.seats[topSide]} room={room} now={now} clock={clocks} />
-          <CapturedRow side={topSide} pieces={captured[topSide]} lead={materialLead(captured, topSide)} />
-          <BoardView
-            board={board}
-            flipped={flipped}
-            selected={selected}
-            targets={targets}
-            lastMove={lastMove}
-            checkSide={checkSide}
-            interactive={myTurn}
-            onSquareClick={onSquareClick}
-            canDrag={(sq) => myTurn && board[sq.r][sq.c]?.side === mySide}
-            onSelect={setSelected}
-            onDrop={onDrop}
-          />
-          <CapturedRow side={bottomSide} pieces={captured[bottomSide]} lead={materialLead(captured, bottomSide)} />
-          <PlayerBar side={bottomSide} name={names[bottomSide]} me={mySide === bottomSide} seat={table.seats[bottomSide]} room={room} now={now} clock={clocks} />
+          {pane.render({
+            flipped,
+            top: <PlayerBar side={topSide} name={names[topSide]} me={mySide === topSide} seat={table.seats[topSide]} room={room} now={now} clock={clocks} />,
+            bottom: <PlayerBar side={bottomSide} name={names[bottomSide]} me={mySide === bottomSide} seat={table.seats[bottomSide]} room={room} now={now} clock={clocks} />,
+          })}
         </section>
 
         <aside className="panel">
           {statusBox}
-          <RepetitionNote warning={warning} names={names} />
+          {pane.warning}
           {error && <p className="error">{error}</p>}
 
           {playing ? (
@@ -377,6 +314,7 @@ function RoomScreen({ room, uid, name, chat, now }: ScreenProps) {
               act={act}
               uid={uid}
               settings={settings}
+              sn={sn}
             />
           ) : (
             <SeatPanel
@@ -387,6 +325,7 @@ function RoomScreen({ room, uid, name, chat, now }: ScreenProps) {
               setWatching={(w) => setWatchingRound(w ? round : null)}
               act={act}
               settings={settings}
+              sn={sn}
             />
           )}
 
@@ -410,7 +349,7 @@ function RoomScreen({ room, uid, name, chat, now }: ScreenProps) {
                     {s && <span className={`turn-dot side-${s}`} />}
                     {m.name}
                     {id === uid && ' (bạn)'}
-                    <span className="role">{s ? SIDE_NAME[s] : 'xem'}{m.online ? '' : ' · mất kết nối'}</span>
+                    <span className="role">{s ? sn[s] : 'xem'}{m.online ? '' : ' · mất kết nối'}</span>
                   </li>
                 );
               })}
@@ -422,7 +361,7 @@ function RoomScreen({ room, uid, name, chat, now }: ScreenProps) {
       </main>
 
       {g?.result && dismissedGame !== table.gameNo && (
-        <GameOverDialog result={g.result} names={g.players} mySide={myGame?.no === table.gameNo ? myGame.side : null} onClose={() => setDismissedGame(table.gameNo)}>
+        <GameOverDialog result={g.result} text={pane.resultText(g.result, g.players)} names={g.players} mySide={myGame?.no === table.gameNo ? myGame.side : null} onClose={() => setDismissedGame(table.gameNo)}>
           {!mySide && (
             <button
               className="primary"
@@ -493,8 +432,9 @@ function GameActions(props: {
   act: Act;
   uid: string;
   settings: RoomSettings;
+  sn: Record<Side, string>;
 }) {
-  const { g, mySide, names, confirm, setConfirm, onLeave, act, uid, settings } = props;
+  const { g, mySide, names, confirm, setConfirm, onLeave, act, uid, settings, sn } = props;
   const offer = g.offer;
   const what = (k: 'draw' | 'takeback') => (k === 'draw' ? 'cầu hòa' : 'xin đi lại');
 
@@ -546,7 +486,7 @@ function GameActions(props: {
       )}
       {offer && !mySide && (
         <p className="note">
-          {SIDE_NAME[offer.by]} ({names[offer.by]}) đang {what(offer.kind)}.
+          {sn[offer.by]} ({names[offer.by]}) đang {what(offer.kind)}.
         </p>
       )}
       {mySide ? (
@@ -576,8 +516,9 @@ function SeatPanel(props: {
   setWatching: (w: boolean) => void;
   act: Act;
   settings: RoomSettings;
+  sn: Record<Side, string>;
 }) {
-  const { table, uid, name, watching, setWatching, act, settings } = props;
+  const { table, uid, name, watching, setWatching, act, settings, sn } = props;
   const mySide = sideOf(table, uid);
   const me = { uid, name };
   const over = !!table.game?.result;
@@ -586,7 +527,7 @@ function SeatPanel(props: {
   if (mySide) {
     return (
       <div className="confirm">
-        <p>Bạn đã ngồi bên {SIDE_NAME[mySide]}. Đang chờ người chơi còn lại…</p>
+        <p>Bạn đã ngồi bên {sn[mySide]}. Đang chờ người chơi còn lại…</p>
         <div className="actions">
           <button onClick={() => act((t) => standUp(t, uid))}>Đứng dậy (chỉ xem)</button>
         </div>
@@ -608,12 +549,12 @@ function SeatPanel(props: {
     return (
       <div className="seat-row" key={side}>
         <span className={`turn-dot side-${side}`} />
-        <span className="seat-side">{SIDE_NAME[side]}</span>
+        <span className="seat-side">{sn[side]}</span>
         {s ? (
           <span className="seat-taken">{s.name}</span>
         ) : (
           <button className="primary" onClick={() => act((t, n) => sit(t, me, side, settings, n))}>
-            Ngồi bên {SIDE_NAME[side]}
+            Ngồi bên {sn[side]}
           </button>
         )}
       </div>
@@ -629,7 +570,9 @@ function SeatPanel(props: {
         <button onClick={() => act((t, n) => sit(t, me, 'random', settings, n))}>Chơi, chọn bên ngẫu nhiên</button>
         <button onClick={() => setWatching(true)}>Chỉ xem</button>
       </div>
-      <p className="muted small">Đỏ đi trước. Đủ 2 người là ván bắt đầu ngay, đồng hồ Đỏ chạy luôn.</p>
+      <p className="muted small">
+        {sn.r} đi trước. Đủ 2 người là ván bắt đầu ngay, đồng hồ {sn.r} chạy luôn.
+      </p>
     </div>
   );
 }

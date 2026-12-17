@@ -97,12 +97,15 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
 /** Hộp kết thúc ván: kết quả, lý do và các nút do trang truyền vào. */
 export function GameOverDialog({
   result,
+  text,
   names,
   mySide,
   onClose,
   children,
 }: {
-  result: GameResult;
+  result: { winner: Side | null };
+  /** Câu mô tả kết quả; không truyền thì dùng câu của cờ tướng. */
+  text?: string;
   names?: Partial<Record<Side, string>>;
   /** Bên của người đang xem (online), để hiện "Bạn thắng/thua". */
   mySide?: Side | null;
@@ -113,7 +116,7 @@ export function GameOverDialog({
   if (mySide) title = result.winner === null ? 'Hòa cờ' : result.winner === mySide ? 'Bạn thắng!' : 'Bạn thua';
   return (
     <Modal title={title} onClose={onClose}>
-      <p className={`result-line${result.winner ? ` side-${result.winner}` : ''}`}>{resultText(result, names)}</p>
+      <p className={`result-line${result.winner ? ` side-${result.winner}` : ''}`}>{text ?? resultText(result as GameResult, names)}</p>
       <div className="actions">{children}</div>
     </Modal>
   );

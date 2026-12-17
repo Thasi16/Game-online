@@ -11,19 +11,35 @@ import {
   GameState,
   IllegalMoveError,
   Move,
+  ResultReason,
   START_FEN,
   Side,
   opposite,
   playMove,
   replay,
 } from '../engine';
+import {
+  CHESS_START_FEN,
+  ChessGame,
+  ChessReason,
+  IllegalChessMove,
+  decodeChessMove,
+  encodeChessMove,
+  playChessMove,
+  replayChess,
+} from '../chess/engine';
 
 /** Thời gian chờ người chơi mất kết nối quay lại trước khi xử thua. */
 export const RECONNECT_MS = 60_000;
 /** Cho phép trễ mạng khi xét hết giờ. */
 export const CLOCK_GRACE_MS = 1_500;
 
+/** Loại cờ của phòng. */
+export type GameKind = 'xiangqi' | 'chess';
+
 export interface RoomSettings {
+  /** Loại cờ (phòng cũ không có trường này là cờ tướng). */
+  game?: GameKind;
   /** Tổng thời gian mỗi bên (ms). */
   totalMs: number;
   /** Giới hạn mỗi nước (ms), 0 = không giới hạn. */
@@ -53,16 +69,27 @@ export interface Offer {
 /** Chế độ chơi. Cờ úp ('jieqi') sẽ thêm ở bước 3. */
 export type Variant = 'standard';
 
+/**
+ * Kết quả ván online. Hai bên luôn gọi là 'r' (bên đi trước: Đỏ / Trắng) và 'b' (Đen),
+ * để phần ghế, đồng hồ, đề nghị dùng chung cho mọi loại cờ.
+ */
+export interface OnlineResult {
+  winner: Side | null;
+  reason: ResultReason | ChessReason;
+}
+
 export interface OnlineGame {
+  /** Loại cờ (ván cũ không có trường này là cờ tướng). */
+  kind: GameKind;
   variant: Variant;
   startFen: string;
   startTurn: Side;
-  /** Nước đi dạng chuỗi 4 chữ số "hàng cột hàng cột", vd "7774". */
+  /** Nước đi dạng chuỗi "hàng cột hàng cột", vd "7774" (cờ vua có thể thêm quân phong cấp, vd "1000Q"). */
   moves: string[];
   players: Record<Side, string>;
   clock: Clock;
   offer: Offer | null;
-  result: GameResult | null;
+  result: OnlineResult | null;
 }
 
 export interface Table {
@@ -105,9 +132,11 @@ export function normalizeTable(raw: unknown): Table {
   if (t.game && t.game.clock) {
     const g = t.game;
     const moves = Array.isArray(g.moves) ? g.moves : g.moves ? Object.values(g.moves as object) : [];
+    const kind: GameKind = g.kind === 'chess' ? 'chess' : 'xiangqi';
     game = {
+      kind,
       variant: g.variant ?? 'standard',
-      startFen: g.startFen ?? START_FEN,
+      startFen: g.startFen ?? (kind === 'chess' ? CHESS_START_FEN : START_FEN),
       startTurn: g.startTurn ?? 'r',
       moves: moves as string[],
       players: { r: g.players?.r ?? '', b: g.players?.b ?? '' },
@@ -123,11 +152,43 @@ export function emptyTable(): Table {
   return { seats: {}, game: null, gameNo: 0 };
 }
 
-/** Dựng trạng thái bộ máy luật từ dữ liệu ván online. */
+/** Dựng trạng thái bộ máy luật cờ tướng từ dữ liệu ván online. */
 export function gameState(g: OnlineGame): GameState {
   const state = replay(g.moves.map(decodeMove), g.startFen, g.startTurn);
-  if (g.result) return { ...state, result: g.result };
+  if (g.result) return { ...state, result: g.result as GameResult };
   return state;
+}
+
+/** Dựng ván cờ vua từ dữ liệu ván online (không gắn kết quả do người chơi quyết định). */
+export function chessState(g: OnlineGame): ChessGame {
+  return replayChess(g.moves.map(decodeChessMove), g.startFen);
+}
+
+/**
+ * Trọng tài: kiểm tra và áp dụng nước `m` (dạng chuỗi) theo luật của loại cờ.
+ * Trả về nước đã chuẩn hoá để lưu và kết quả ván (nếu nước này kết thúc ván).
+ */
+function referee(g: OnlineGame, m: Move | string): { encoded: string; result: OnlineResult | null } {
+  if (g.kind === 'chess') {
+    if (typeof m !== 'string') throw new ActionError('Dữ liệu nước đi hỏng');
+    try {
+      const next = playChessMove(chessState(g), decodeChessMove(m));
+      const r = next.result;
+      const encoded = encodeChessMove(next.history[next.history.length - 1].move);
+      return { encoded, result: r ? { winner: r.winner === null ? null : r.winner === 'w' ? 'r' : 'b', reason: r.reason } : null };
+    } catch (e) {
+      if (e instanceof IllegalChessMove) throw new ActionError(e.message);
+      throw e;
+    }
+  }
+  const mv = typeof m === 'string' ? decodeMove(m) : m;
+  try {
+    const state = playMove(gameState({ ...g, result: null }), mv);
+    return { encoded: encodeMove(mv), result: state.result };
+  } catch (e) {
+    if (e instanceof IllegalMoveError) throw new ActionError(e.message);
+    throw e;
+  }
 }
 
 export function isPlaying(t: Table): boolean {
@@ -187,7 +248,7 @@ function requireSide(t: Table, uid: string): Side {
 }
 
 /** Kết thúc ván: dừng đồng hồ, giải phóng hai ghế để mọi người chọn chơi / xem ván sau. */
-function finish(t: Table, result: GameResult, now: number, settings: RoomSettings): Table {
+function finish(t: Table, result: OnlineResult, now: number, settings: RoomSettings): Table {
   const g = t.game!;
   const view = clockView(g, settings, now);
   return {
@@ -203,12 +264,14 @@ function finish(t: Table, result: GameResult, now: number, settings: RoomSetting
 }
 
 function startGame(t: Table, seats: Record<Side, Seat>, settings: RoomSettings, now: number): Table {
+  const kind: GameKind = settings.game === 'chess' ? 'chess' : 'xiangqi';
   return {
     seats,
     gameNo: t.gameNo + 1,
     game: {
+      kind,
       variant: 'standard',
-      startFen: START_FEN,
+      startFen: kind === 'chess' ? CHESS_START_FEN : START_FEN,
       startTurn: 'r',
       moves: [],
       players: { r: seats.r.name, b: seats.b.name },
@@ -255,8 +318,8 @@ export function standUp(t: Table, uid: string): Table {
   return { ...t, seats };
 }
 
-/** Đi một nước. Kiểm tra lượt, luật, đồng hồ. */
-export function move(t: Table, uid: string, m: Move, settings: RoomSettings, now: number): Table {
+/** Đi một nước (cờ tướng: Move hoặc chuỗi; cờ vua: chuỗi, xem `encodeChessMove`). Kiểm tra lượt, luật, đồng hồ. */
+export function move(t: Table, uid: string, m: Move | string, settings: RoomSettings, now: number): Table {
   const g = requirePlaying(t);
   const side = requireSide(t, uid);
   if (currentTurn(g) !== side) throw new ActionError('Chưa đến lượt bạn');
@@ -266,25 +329,19 @@ export function move(t: Table, uid: string, m: Move, settings: RoomSettings, now
     return finish(t, { winner: opposite(side), reason: 'timeout' }, now, settings);
   }
 
-  let state: GameState;
-  try {
-    state = playMove(gameState(g), m);
-  } catch (e) {
-    if (e instanceof IllegalMoveError) throw new ActionError(e.message);
-    throw e;
-  }
+  const { encoded, result } = referee(g, m);
 
   const left = Math.max(0, g.clock[side] - elapsed) + settings.incMs;
   const next: Table = {
     ...t,
     game: {
       ...g,
-      moves: [...g.moves, encodeMove(m)],
+      moves: [...g.moves, encoded],
       offer: null,
       clock: { ...g.clock, [side]: left, turnStart: now },
     },
   };
-  if (state.result) return finish(next, state.result, now, settings);
+  if (result) return finish(next, result, now, settings);
   return next;
 }
 

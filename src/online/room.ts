@@ -80,7 +80,12 @@ export function parseRoom(code: string, snap: DataSnapshot): Room | null {
   return {
     code,
     createdAt: v.createdAt ?? 0,
-    settings: { totalMs: v.settings.totalMs, perMoveMs: v.settings.perMoveMs ?? 0, incMs: v.settings.incMs ?? 0 },
+    settings: {
+      game: v.settings.game === 'chess' ? 'chess' : 'xiangqi',
+      totalMs: v.settings.totalMs,
+      perMoveMs: v.settings.perMoveMs ?? 0,
+      incMs: v.settings.incMs ?? 0,
+    },
     members,
     table: normalizeTable(v.table),
   };

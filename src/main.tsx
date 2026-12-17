@@ -1,12 +1,15 @@
 import { StrictMode, Suspense, lazy, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './ui/App';
-import { Home } from './ui/Home';
+import { GamePicker, Home } from './ui/Home';
 import { Route, currentRoute } from './ui/nav';
 import './ui/styles.css';
 
-// Phần online (Firebase) chỉ tải khi vào phòng.
+// Phần online (Firebase) chỉ tải khi vào phòng; cờ vua chỉ tải khi chọn cờ vua.
 const OnlineRoom = lazy(() => import('./ui/OnlineRoom'));
+const ChessApp = lazy(() => import('./ui/chess/ChessApp').then((m) => ({ default: m.ChessApp })));
+
+const TITLE = { xiangqi: 'Cờ Tướng Online', chess: 'Cờ Vua Online' };
 
 function Root() {
   const [route, setRoute] = useState<Route>(currentRoute);
@@ -15,14 +18,26 @@ function Root() {
     addEventListener('popstate', on);
     return () => removeEventListener('popstate', on);
   }, []);
-  if (route.page === 'local') return <App />;
+  useEffect(() => {
+    document.title = route.page === 'lobby' || route.page === 'local' ? TITLE[route.game] : 'Chơi cờ online';
+  }, [route]);
+  const loading = <div className="app">Đang tải…</div>;
+  if (route.page === 'local')
+    return route.game === 'chess' ? (
+      <Suspense fallback={loading}>
+        <ChessApp />
+      </Suspense>
+    ) : (
+      <App />
+    );
   if (route.page === 'room')
     return (
-      <Suspense fallback={<div className="app">Đang tải…</div>}>
+      <Suspense fallback={loading}>
         <OnlineRoom key={route.code} code={route.code} />
       </Suspense>
     );
-  return <Home />;
+  if (route.page === 'lobby') return <Home key={route.game} game={route.game} />;
+  return <GamePicker />;
 }
 
 createRoot(document.getElementById('root')!).render(

@@ -138,7 +138,7 @@ button.copy { padding: 5px 10px; border: 1px solid var(--accent); color: var(--a
 .player-bar.running .clock.per-move { background: #fff; color: var(--accent); border: 1px solid var(--accent); font-size: 1rem; }
 .clock.low, .player-bar.running .clock.low { background: #c62828; color: #fff; border-color: #c62828; }
 .seat-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-.seat-side { width: 36px; font-weight: 600; }
+.seat-side { min-width: 48px; font-weight: 600; }
 .seat-taken { font-weight: 600; }
 .seat-row button { padding: 6px 12px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: #fff; }
 .seat-panel .actions { margin-bottom: 8px; }
@@ -206,3 +206,52 @@ button.copy { padding: 5px 10px; border: 1px solid var(--accent); color: var(--a
 .app.room.focus { --focus-chrome: 290px; }
 .focus-bar .warn { flex: 1 1 100%; }
 .guide-link { margin-left: auto; }
+
+/* Màn hình chọn loại cờ */
+.game-picker { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; max-width: 760px; margin: 24px auto 0; }
+.game-card {
+  display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 28px 16px;
+  background: var(--panel); border: 2px solid var(--border); border-radius: 16px; color: var(--ink);
+  transition: border-color .15s, transform .15s, box-shadow .15s;
+}
+.game-card:hover, .game-card:focus-visible { border-color: var(--accent); transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,0,0,.08); outline: none; }
+.game-icon {
+  width: 96px; height: 96px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  font-size: 56px; line-height: 1;
+}
+.game-icon.xiangqi { background: var(--piece); color: var(--red); border: 3px solid var(--red); font-family: 'Noto Serif CJK SC', 'Songti SC', 'SimSun', serif; font-weight: 700; }
+.game-icon.chess { background: #b58863; color: #fff; font-family: var(--chess-font); -webkit-text-stroke: 1.5px #222; font-size: 64px; }
+.game-name { font-size: 1.4rem; font-weight: 700; }
+
+/* Cờ vua */
+:root { --chess-font: 'Segoe UI Symbol', 'Noto Sans Symbols 2', 'Noto Sans Symbols2', 'DejaVu Sans', 'Arial Unicode MS', sans-serif; }
+.chess-frame { fill: #6f4e37; }
+.sq.light { fill: #f0d9b5; }
+.sq.dark { fill: #b58863; }
+.sq.last.light { fill: #f6eb8a; }
+.sq.last.dark { fill: #dcc34b; }
+.sq.selected { fill: #8fc39f; }
+.sq.in-check { fill: #e5534b; }
+.coord text { font-size: 14px; fill: #f0d9b5; text-anchor: middle; font-weight: 600; pointer-events: none; }
+.cpiece { transition: transform .22s ease-out; }
+.cpiece.dragging { transition: none; }
+.cpiece.dragging text { filter: drop-shadow(0 6px 6px rgba(0,0,0,.4)); }
+@media (prefers-reduced-motion: reduce) { .cpiece { transition: none; } }
+.cpiece text { font-family: var(--chess-font); font-size: 50px; text-anchor: middle; pointer-events: none; paint-order: stroke; stroke-linejoin: round; }
+.cpiece.c-w text { fill: #fff; stroke: #1f1f1f; stroke-width: 1.6px; }
+.cpiece.c-b text { fill: #1f1f1f; stroke: #1f1f1f; stroke-width: .6px; }
+.chess-board .target-dot { fill: rgba(20,85,30,.5); opacity: 1; }
+.chess-board .target-capture { stroke: rgba(20,85,30,.6); stroke-width: 5; }
+.chess-board .drop-hover { fill: rgba(255,255,255,.3); }
+.chess-mini { font-family: var(--chess-font); font-size: 24px; line-height: 1; display: inline-block; width: 22px; text-align: center; }
+.chess-mini.c-w { color: #fff; -webkit-text-stroke: 1px #1f1f1f; }
+.chess-mini.c-b { color: #1f1f1f; }
+.chess .turn-dot.side-r { background: #fff; box-shadow: inset 0 0 0 1.5px #1f1f1f; }
+.chess .lead { color: var(--ink); }
+.promo-choices { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.promo { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border: 1px solid var(--border); border-radius: 10px; background: #fff; }
+.promo:hover, .promo:focus-visible { border-color: var(--accent); background: #f1f8f4; }
+.promo-glyph { font-family: var(--chess-font); font-size: 44px; line-height: 1.1; }
+.promo.c-w .promo-glyph { color: #fff; -webkit-text-stroke: 1.5px #1f1f1f; }
+.promo.c-b .promo-glyph { color: #1f1f1f; }
+.app.chess.focus .board-area { width: min(100%, calc((100vh - var(--focus-chrome, 190px)) * 528 / 600)); }

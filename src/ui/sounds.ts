@@ -129,23 +129,36 @@ export function useMuted(): [boolean, (m: boolean) => void] {
   return [m, setMuted];
 }
 
+/** Tóm tắt ván cờ đủ để chọn tiếng: số nửa nước, đã hết ván chưa, nước cuối có chiếu / ăn quân không. */
+export interface SoundInfo {
+  plies: number;
+  over: boolean;
+  lastCheck: boolean;
+  lastCapture: boolean;
+}
+
 /**
  * Phát tiếng khi ván cờ có nước mới hoặc vừa kết thúc.
  * Không phát lúc mới mở trang, khi đi lại (số nước giảm) hay khi bắt đầu ván mới.
  */
-export function useGameSounds(game: GameState | null): void {
+export function useMoveSounds(info: SoundInfo | null): void {
   const prev = useRef<{ plies: number; over: boolean } | null>(null);
+  const { plies = 0, over = false, lastCheck = false, lastCapture = false } = info ?? {};
+  const has = info !== null;
   useEffect(() => {
-    if (!game) return;
-    const plies = game.history.length;
-    const over = !!game.result;
+    if (!has) return;
     const p = prev.current;
     prev.current = { plies, over };
     if (!p) return;
     if (over && !p.over) return playSound('end');
-    if (plies === p.plies + 1) {
-      const last = game.history[plies - 1];
-      playSound(last.check ? 'check' : last.captured ? 'capture' : 'move');
-    }
-  }, [game]);
+    if (plies === p.plies + 1) playSound(lastCheck ? 'check' : lastCapture ? 'capture' : 'move');
+  }, [has, plies, over, lastCheck, lastCapture]);
+}
+
+/** Tiếng cho ván cờ tướng. */
+export function useGameSounds(game: GameState | null): void {
+  const last = game?.history[game.history.length - 1];
+  useMoveSounds(
+    game ? { plies: game.history.length, over: !!game.result, lastCheck: !!last?.check, lastCapture: !!last?.captured } : null,
+  );
 }

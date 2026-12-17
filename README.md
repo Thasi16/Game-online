@@ -1,6 +1,6 @@
-# Cờ Tướng Online
+# Cờ Tướng & Cờ Vua Online
 
-Website chơi cờ tướng: tạo phòng online (mã phòng + link mời), người chơi / người xem, chat,
+Website chơi cờ tướng và cờ vua (trang đầu cho chọn loại cờ): tạo phòng online (mã phòng + link mời), người chơi / người xem, chat,
 đồng hồ, vào lại khi mất kết nối. Vẫn chơi được hai người trên một máy.
 
 ## Chạy thử trên máy
@@ -58,19 +58,27 @@ Vào Vercel, chọn "Add New Project", import repo này. Vercel tự nhận ra �
 
 Ván đang chơi được lưu trong trình duyệt (localStorage), tải lại trang vẫn còn.
 
+## Luật cờ vua
+
+Luật FIDE: nhập thành, bắt Tốt qua đường, phong cấp (chọn Hậu / Xe / Tượng / Mã), chiếu hết, hết nước (hòa).
+Các luật hòa được áp dụng tự động, không cần đòi: lặp lại thế cờ 3 lần, 50 nước không ăn quân và không đi Tốt,
+không đủ quân chiếu hết. Ngoài ra có cầu hòa, xin thua, đi lại như cờ tướng.
+
 ## Cấu trúc
 
 - `src/engine/`: bộ máy luật, không phụ thuộc giao diện (dùng lại được cho phòng online sau này).
   - `moves.ts`: sinh nước đi, kiểm tra chiếu, lộ mặt tướng.
   - `game.ts`: trạng thái ván, đi quân, chiếu bí / hết nước, lịch sử, dựng lại ván từ danh sách nước.
   - `notation.ts`: ký hiệu nước đi tiếng Việt (vd "Pháo 2 bình 5").
-- `src/online/`: phòng online.
+- `src/chess/engine.ts`: bộ máy luật cờ vua (kiểm thử bằng perft so với số liệu chuẩn).
+- `src/online/`: phòng online, dùng chung cho cả hai loại cờ (`settings.game` = `xiangqi` | `chess`; ghế `r` là bên đi trước: Đỏ / Trắng).
   - `table.ts`: luật bàn chơi (ghế, đi quân, đồng hồ, cầu hòa, xin đi lại, hết giờ, mất kết nối), hàm thuần có kiểm thử.
   - `room.ts`: đọc / ghi Firebase (tạo phòng, vào / rời phòng, transaction bàn chơi, chat, dọn phòng bỏ hoang).
-- `src/ui/`: giao diện React (trang chủ, phòng online, chơi một máy, bàn cờ SVG).
+- `src/ui/`: giao diện React (chọn loại cờ, trang chủ, phòng online, chơi một máy, bàn cờ SVG). `src/ui/chess/`: phần riêng của cờ vua.
 
 ## Lộ trình
 
 1. Bàn cờ + luật, chơi trên một máy (xong).
 2. Phòng online qua Firebase Realtime Database: mã phòng, người chơi / người xem, chat, đồng hồ, vào lại trong 60 giây (xong).
 3. Chế độ cờ úp.
+4. Cờ vua: chơi một máy và phòng online (xong).
