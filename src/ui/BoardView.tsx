@@ -91,6 +91,7 @@ export function BoardView({
           width={CELL}
           height={CELL}
           className="hit"
+          data-sq={`${r}${c}`}
           onClick={() => onSquareClick({ r, c })}
         />,
       );

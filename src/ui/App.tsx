@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  GameResult,
   GameState,
-  Piece,
   Side,
   Square,
   capturedUntil,
@@ -16,34 +14,12 @@ import {
   sameSquare,
 } from '../engine';
 import { BoardView, isTarget } from './BoardView';
-import { PIECE_ORDER, pieceLabel } from './pieces';
+import { navigate } from './nav';
+import { CapturedRow, SIDE_NAME, resultText } from './shared';
 import { loadGame, saveGame } from './storage';
-
-const SIDE_NAME: Record<Side, string> = { r: 'Đỏ', b: 'Đen' };
 
 /** Hành động đang chờ xác nhận. */
 type Pending = 'new' | 'resign' | 'draw' | null;
-
-function resultText(result: GameResult): string {
-  const { winner, reason } = result;
-  if (winner === null) {
-    const why: Record<string, string> = {
-      repetition: 'thế cờ lặp lại 3 lần',
-      'move-limit': '60 nước mỗi bên không ăn quân',
-      insufficient: 'cả hai bên hết quân tấn công',
-      agreement: 'hai bên đồng ý',
-    };
-    return `Hòa (${why[reason] ?? reason})`;
-  }
-  const loser = SIDE_NAME[opposite(winner)];
-  const why: Record<string, string> = {
-    checkmate: 'chiếu bí',
-    stalemate: `${loser} hết nước đi`,
-    'perpetual-check': `${loser} chiếu dai`,
-    resign: `${loser} xin thua`,
-  };
-  return `${SIDE_NAME[winner]} thắng (${why[reason] ?? reason})`;
-}
 
 export function App() {
   const [game, setGame] = useState<GameState>(loadGame);
@@ -115,6 +91,9 @@ export function App() {
   return (
     <div className="app">
       <header>
+        <button className="link" onClick={() => navigate({ page: 'home' })}>
+          ← Trang chủ
+        </button>
         <h1>Cờ Tướng</h1>
         <span className="subtitle">Chơi hai người trên cùng một máy</span>
       </header>
@@ -169,24 +148,6 @@ export function App() {
           )}
         </aside>
       </main>
-    </div>
-  );
-}
-
-function CapturedRow({ side, pieces }: { side: Side; pieces: Piece[] }) {
-  const sorted = [...pieces].sort((a, b) => PIECE_ORDER[a.type] - PIECE_ORDER[b.type]);
-  return (
-    <div className="captured">
-      <span className="captured-title">{SIDE_NAME[side]} mất:</span>
-      {sorted.length === 0 ? (
-        <span className="captured-none">chưa mất quân nào</span>
-      ) : (
-        sorted.map((p, i) => (
-          <span key={i} className={`mini side-${p.side}`}>
-            {pieceLabel(p)}
-          </span>
-        ))
-      )}
     </div>
   );
 }

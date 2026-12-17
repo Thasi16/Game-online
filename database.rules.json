@@ -1,0 +1,40 @@
+{
+  "rules": {
+    "rooms": {
+      ".read": "auth != null",
+      ".indexOn": ["touchedAt"],
+      "$code": {
+        ".write": "auth != null && (!data.exists() || !newData.exists())",
+        ".validate": "$code.matches(/^[A-Z0-9]{6}$/) && newData.hasChildren(['settings', 'createdAt'])",
+        "createdAt": { ".validate": "newData.isNumber()" },
+        "touchedAt": {
+          ".write": "auth != null && data.parent().child('settings').exists()",
+          ".validate": "newData.isNumber()"
+        },
+        "settings": {
+          ".validate": "newData.child('totalMs').isNumber() && newData.child('perMoveMs').isNumber() && newData.child('incMs').isNumber()"
+        },
+        "members": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && root.child('rooms/' + $code + '/settings').exists()",
+            ".validate": "newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 24 && newData.child('online').isBoolean()"
+          }
+        },
+        "table": {
+          ".write": "auth != null && root.child('rooms/' + $code + '/settings').exists()"
+        },
+        "$other": { ".validate": false }
+      }
+    },
+    "chats": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "auth != null && !newData.exists()",
+        "$msg": {
+          ".write": "auth != null && !data.exists() && root.child('rooms/' + $code + '/settings').exists()",
+          ".validate": "newData.child('uid').val() === auth.uid && newData.child('name').isString() && newData.child('name').val().length <= 24 && newData.child('text').isString() && newData.child('text').val().length > 0 && newData.child('text').val().length <= 300 && newData.child('at').isNumber()"
+        }
+      }
+    }
+  }
+}

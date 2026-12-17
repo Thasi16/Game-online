@@ -1,0 +1,160 @@
+import { FormEvent, useEffect, useState } from 'react';
+import { onlineAvailable } from '../online/config';
+import { navigate, saveName, savedName } from './nav';
+
+const TOTAL_OPTIONS = [5, 10, 15, 20, 30]; // phút
+const PER_MOVE_OPTIONS = [0, 30, 60, 90, 120]; // giây, 0 = không giới hạn
+const INC_OPTIONS = [0, 2, 5, 10]; // giây
+
+export function Home() {
+  const [name, setName] = useState(savedName);
+  const [total, setTotal] = useState(10);
+  const [perMove, setPerMove] = useState(60);
+  const [inc, setInc] = useState(0);
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!onlineAvailable) return;
+    // Dọn các phòng bỏ hoang (không có máy chủ riêng nên trình duyệt làm việc này).
+    import('../online/room').then((m) => m.cleanupAbandonedRooms()).catch(() => {});
+  }, []);
+
+  function needName(): string | null {
+    const n = name.trim();
+    if (!n) {
+      setError('Hãy nhập tên trước');
+      return null;
+    }
+    saveName(n);
+    return n;
+  }
+
+  async function onCreate(e: FormEvent) {
+    e.preventDefault();
+    if (!needName()) return;
+    setBusy(true);
+    setError('');
+    try {
+      const { createRoom } = await import('../online/room');
+      const c = await createRoom({ totalMs: total * 60_000, perMoveMs: perMove * 1000, incMs: inc * 1000 });
+      navigate({ page: 'room', code: c });
+    } catch (err) {
+      setError(`Không tạo được phòng: ${(err as Error).message}`);
+      setBusy(false);
+    }
+  }
+
+  async function onJoin(e: FormEvent) {
+    e.preventDefault();
+    if (!needName()) return;
+    const { normalizeCode, isValidCode, roomExists } = await import('../online/room');
+    const c = normalizeCode(code);
+    if (!isValidCode(c)) {
+      setError('Mã phòng gồm 6 ký tự');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      if (!(await roomExists(c))) {
+        setError(`Không có phòng ${c}`);
+        setBusy(false);
+        return;
+      }
+      navigate({ page: 'room', code: c });
+    } catch (err) {
+      setError(`Không vào được phòng: ${(err as Error).message}`);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="app home">
+      <header>
+        <h1>Cờ Tướng Online</h1>
+        <span className="subtitle">Tạo phòng, gửi mã cho bạn bè, vào chơi hoặc xem</span>
+      </header>
+
+      <div className="home-grid">
+        <section className="card">
+          <label className="field">
+            <span>Tên của bạn</span>
+            <input value={name} maxLength={24} onChange={(e) => setName(e.target.value)} placeholder="Ví dụ: Duy" />
+          </label>
+          {!onlineAvailable && (
+            <p className="note">Chế độ online chưa được bật (trang chưa cấu hình Firebase). Vẫn chơi được trên một máy.</p>
+          )}
+          {error && <p className="error">{error}</p>}
+        </section>
+
+        <form className="card" onSubmit={onCreate}>
+          <h2>Tạo phòng mới</h2>
+          <label className="field">
+            <span>Thời gian mỗi bên</span>
+            <select value={total} onChange={(e) => setTotal(Number(e.target.value))}>
+              {TOTAL_OPTIONS.map((m) => (
+                <option key={m} value={m}>
+                  {m} phút
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>Tối đa mỗi nước</span>
+            <select value={perMove} onChange={(e) => setPerMove(Number(e.target.value))}>
+              {PER_MOVE_OPTIONS.map((s) => (
+                <option key={s} value={s}>
+                  {s === 0 ? 'Không giới hạn' : `${s} giây`}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>Cộng thêm sau mỗi nước</span>
+            <select value={inc} onChange={(e) => setInc(Number(e.target.value))}>
+              {INC_OPTIONS.map((s) => (
+                <option key={s} value={s}>
+                  {s === 0 ? 'Không cộng' : `${s} giây`}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="actions">
+            <button className="primary" disabled={busy || !onlineAvailable}>
+              Tạo phòng
+            </button>
+          </div>
+        </form>
+
+        <form className="card" onSubmit={onJoin}>
+          <h2>Vào phòng có sẵn</h2>
+          <label className="field">
+            <span>Mã phòng</span>
+            <input
+              className="code-input"
+              value={code}
+              maxLength={8}
+              onChange={(e) => setCode(e.target.value.toUpperCase())}
+              placeholder="VD: K7PX2M"
+            />
+          </label>
+          <div className="actions">
+            <button className="primary" disabled={busy || !onlineAvailable}>
+              Vào phòng
+            </button>
+          </div>
+        </form>
+
+        <section className="card">
+          <h2>Chơi trên một máy</h2>
+          <p className="muted">Hai người ngồi cùng một máy, không cần mạng.</p>
+          <div className="actions">
+            <button onClick={() => navigate({ page: 'local' })}>Chơi một máy</button>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
