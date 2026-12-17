@@ -90,3 +90,9 @@ main { display: flex; gap: 20px; align-items: flex-start; }
 }
 .actions button:hover { background: #f6efe2; }
 
+
+.confirm { border: 1px solid var(--border); background: #fff; border-radius: 10px; padding: 10px 12px; }
+.confirm p { margin: 0 0 10px; font-weight: 600; }
+.actions button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+.actions button.danger { color: #a3221a; border-color: #ecc3bf; }
+.actions button.danger:hover { background: #fdeceb; }

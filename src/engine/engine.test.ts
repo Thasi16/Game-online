@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   Board,
+  GameState,
   IllegalMoveError,
+  MOVE_LIMIT_PLIES,
+  agreeDraw,
+  fromRecord,
+  resign,
+  toRecord,
   Side,
   START_FEN,
   applyMove,
@@ -147,5 +153,96 @@ describe('ván cờ', () => {
 
   it('từ chối nước sai lượt', () => {
     expect(() => playMove(newGame(), { from: sq(3, 0), to: sq(4, 0) })).toThrow(IllegalMoveError);
+  });
+});
+
+describe('lặp nước và hòa', () => {
+  const horseShuffle = [
+    { from: sq(9, 1), to: sq(7, 2) },
+    { from: sq(0, 1), to: sq(2, 2) },
+    { from: sq(7, 2), to: sq(9, 1) },
+    { from: sq(2, 2), to: sq(0, 1) },
+  ];
+
+  it('đi Mã qua lại: thế cờ lặp 3 lần thì hòa', () => {
+    let g = newGame();
+    for (const m of horseShuffle) g = playMove(g, m);
+    expect(g.result).toBeNull(); // mới lặp 2 lần
+    for (const m of horseShuffle) g = playMove(g, m);
+    expect(g.result).toEqual({ winner: null, reason: 'repetition' });
+    expect(g.history).toHaveLength(8);
+    expect(() => playMove(g, horseShuffle[0])).toThrow(IllegalMoveError);
+  });
+
+  it('chiếu dai: bên chiếu liên tục bị xử thua', () => {
+    let g = newGame('3k5/9/9/9/9/R8/9/9/9/5K3', 'r');
+    const cycle = [
+      { from: sq(5, 3), to: sq(5, 4) },
+      { from: sq(0, 4), to: sq(0, 3) },
+      { from: sq(5, 4), to: sq(5, 3) },
+      { from: sq(0, 3), to: sq(0, 4) },
+    ];
+    g = playMove(g, { from: sq(5, 0), to: sq(5, 3) }); // chiếu
+    g = playMove(g, { from: sq(0, 3), to: sq(0, 4) });
+    for (let i = 0; i < 2 && !g.result; i++) for (const m of cycle) if (!g.result) g = playMove(g, m);
+    expect(g.result).toEqual({ winner: 'b', reason: 'perpetual-check' });
+    expect(g.history.filter((h) => h.side === 'r').every((h) => h.check)).toBe(true);
+  });
+
+  const quietHistory = (base: GameState) =>
+    Array.from({ length: MOVE_LIMIT_PLIES - 1 }, (_, i) => ({
+      move: { from: sq(0, 0), to: sq(0, 0) },
+      side: (i % 2 === 0 ? 'b' : 'r') as Side,
+      piece: { side: 'r' as Side, type: 'R' as const },
+      captured: null,
+      notation: '',
+      fenAfter: `gia-${i}-${base.startFen}`,
+      check: false,
+    }));
+
+  it('60 nước mỗi bên không ăn quân thì hòa', () => {
+    const base = newGame('3k5/9/9/9/9/9/9/9/R8/5K3', 'r');
+    // Giả lập 119 nửa nước không ăn quân trước đó, rồi đi thêm 1 nước.
+    const g: GameState = { ...base, startTurn: 'b', history: quietHistory(base) };
+    expect(playMove(g, { from: sq(8, 0), to: sq(7, 0) }).result).toEqual({ winner: null, reason: 'move-limit' });
+  });
+
+  it('nước thứ 120 mà ăn quân thì chưa hòa', () => {
+    const base = newGame('3k5/9/9/9/9/9/9/9/R7r/5K3', 'r');
+    const g: GameState = { ...base, startTurn: 'b', history: quietHistory(base) };
+    expect(playMove(g, { from: sq(8, 0), to: sq(8, 8) }).result).toBeNull();
+  });
+
+  it('hai bên hết quân tấn công thì hòa', () => {
+    const g = newGame('3k5/4a4/9/9/9/9/9/9/4A4/5K3', 'r');
+    expect(g.result).toEqual({ winner: null, reason: 'insufficient' });
+  });
+});
+
+describe('xin thua, cầu hòa, lưu ván', () => {
+  it('xin thua và đồng ý hòa', () => {
+    expect(resign(newGame(), 'r').result).toEqual({ winner: 'b', reason: 'resign' });
+    expect(agreeDraw(newGame()).result).toEqual({ winner: null, reason: 'agreement' });
+    expect(() => resign(agreeDraw(newGame()), 'b')).toThrow(IllegalMoveError);
+  });
+
+  it('lưu rồi dựng lại ván giữ nguyên thế cờ và kết quả', () => {
+    let g = newGame();
+    g = playMove(g, { from: sq(7, 7), to: sq(7, 4) });
+    g = playMove(g, { from: sq(0, 7), to: sq(2, 6) });
+    const rec = JSON.parse(JSON.stringify(toRecord(g)));
+    expect(fromRecord(rec)).toEqual(g);
+
+    const ended = resign(g, 'r');
+    expect(fromRecord(JSON.parse(JSON.stringify(toRecord(ended)))).result).toEqual({
+      winner: 'b',
+      reason: 'resign',
+    });
+  });
+
+  it('bản ghi có nước sai thì báo lỗi', () => {
+    expect(() =>
+      fromRecord({ startFen: START_FEN, startTurn: 'r', moves: [{ from: sq(0, 0), to: sq(5, 5) }], manualResult: null }),
+    ).toThrow(IllegalMoveError);
   });
 });
