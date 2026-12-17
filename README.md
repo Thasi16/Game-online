@@ -16,6 +16,17 @@ npm run build    # build ra thư mục dist/
 Vào Vercel, chọn "Add New Project", import repo này. Vercel tự nhận ra đây là dự án Vite
 (Build Command `npm run build`, Output Directory `dist`), không cần cấu hình thêm.
 
+## Luật kết thúc ván
+
+- Bên đến lượt không còn nước đi hợp lệ thì thua (bị chiếu bí hoặc bị vây hết nước).
+- Thế cờ lặp lại 3 lần: nếu chỉ một bên nước nào cũng chiếu thì bên đó thua (chiếu dai), còn lại xử hòa.
+- 60 nước mỗi bên không ăn quân nào: hòa.
+- Cả hai bên không còn Xe, Mã, Pháo, Tốt: hòa.
+- Xin thua, hoặc hai bên đồng ý hòa.
+- Chưa có luật "đuổi dai" (đuổi bắt một quân liên tục).
+
+Ván đang chơi được lưu trong trình duyệt (localStorage), tải lại trang vẫn còn.
+
 ## Cấu trúc
 
 - `src/engine/`: bộ máy luật, không phụ thuộc giao diện (dùng lại được cho phòng online sau này).

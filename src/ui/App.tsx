@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  GameResult,
   GameState,
   Piece,
   Side,
@@ -7,19 +8,51 @@ import {
   capturedUntil,
   isInCheck,
   legalTargets,
+  agreeDraw,
   newGame,
+  opposite,
   playMove,
+  resign,
   sameSquare,
 } from '../engine';
 import { BoardView, isTarget } from './BoardView';
 import { PIECE_ORDER, pieceLabel } from './pieces';
+import { loadGame, saveGame } from './storage';
 
 const SIDE_NAME: Record<Side, string> = { r: 'Đỏ', b: 'Đen' };
 
+/** Hành động đang chờ xác nhận. */
+type Pending = 'new' | 'resign' | 'draw' | null;
+
+function resultText(result: GameResult): string {
+  const { winner, reason } = result;
+  if (winner === null) {
+    const why: Record<string, string> = {
+      repetition: 'thế cờ lặp lại 3 lần',
+      'move-limit': '60 nước mỗi bên không ăn quân',
+      insufficient: 'cả hai bên hết quân tấn công',
+      agreement: 'hai bên đồng ý',
+    };
+    return `Hòa (${why[reason] ?? reason})`;
+  }
+  const loser = SIDE_NAME[opposite(winner)];
+  const why: Record<string, string> = {
+    checkmate: 'chiếu bí',
+    stalemate: `${loser} hết nước đi`,
+    'perpetual-check': `${loser} chiếu dai`,
+    resign: `${loser} xin thua`,
+  };
+  return `${SIDE_NAME[winner]} thắng (${why[reason] ?? reason})`;
+}
+
 export function App() {
-  const [game, setGame] = useState<GameState>(() => newGame());
+  const [game, setGame] = useState<GameState>(loadGame);
   const [selected, setSelected] = useState<Square | null>(null);
   const [flipped, setFlipped] = useState(false);
+  const [pending, setPending] = useState<Pending>(null);
+
+  // Lưu ván sau mỗi thay đổi để tải lại trang không bị mất.
+  useEffect(() => saveGame(game), [game]);
 
   const board = game.board;
   const lastMove = game.history.length > 0 ? game.history[game.history.length - 1].move : null;
@@ -38,6 +71,7 @@ export function App() {
     if (selected && isTarget(targets, sq)) {
       setGame(playMove(game, { from: selected, to: sq }));
       setSelected(null);
+      setPending(null);
       return;
     }
     if (p && p.side === game.turn) {
@@ -47,25 +81,36 @@ export function App() {
     }
   }
 
-  function restart() {
-    if (game.history.length > 0 && !game.result && !confirm('Bắt đầu ván mới? Ván hiện tại sẽ bị xoá.')) return;
-    setGame(newGame());
+  function confirmPending() {
+    if (pending === 'new') setGame(newGame());
+    else if (pending === 'resign') setGame(resign(game, game.turn));
+    else if (pending === 'draw') setGame(agreeDraw(game));
+    setPending(null);
     setSelected(null);
   }
+
+  function onNewGame() {
+    // Ván chưa đi nước nào hoặc đã xong thì không cần hỏi lại.
+    if (game.history.length === 0 || game.result) {
+      setGame(newGame());
+      setSelected(null);
+    } else setPending('new');
+  }
+
+  const me = SIDE_NAME[game.turn];
+  const other = SIDE_NAME[opposite(game.turn)];
+  const prompt: Record<Exclude<Pending, null>, { q: string; yes: string; no: string }> = {
+    new: { q: 'Bắt đầu ván mới? Ván đang chơi sẽ bị xoá.', yes: 'Ván mới', no: 'Chơi tiếp' },
+    resign: { q: `${me} chắc chắn xin thua?`, yes: 'Xin thua', no: 'Chơi tiếp' },
+    draw: { q: `${me} cầu hòa. ${other} có đồng ý hòa không?`, yes: 'Đồng ý hòa', no: 'Từ chối' },
+  };
 
   const topSide: Side = flipped ? 'r' : 'b';
   const bottomSide: Side = flipped ? 'b' : 'r';
 
-  let status: string;
-  if (game.result) {
-    const how =
-      game.result.reason === 'checkmate'
-        ? 'chiếu bí'
-        : `${SIDE_NAME[game.result.winner === 'r' ? 'b' : 'r']} hết nước đi`;
-    status = `${SIDE_NAME[game.result.winner]} thắng (${how})`;
-  } else {
-    status = `Lượt ${SIDE_NAME[game.turn]}${checkSide ? ' · Đang bị chiếu!' : ''}`;
-  }
+  const status = game.result
+    ? resultText(game.result)
+    : `Lượt ${SIDE_NAME[game.turn]}${checkSide ? ' · Đang bị chiếu!' : ''}`;
 
   return (
     <div className="app">
@@ -96,10 +141,32 @@ export function App() {
             {status}
           </div>
 
-          <div className="actions">
-            <button onClick={restart}>Ván mới</button>
-            <button onClick={() => setFlipped((f) => !f)}>Lật bàn cờ</button>
-          </div>
+          {pending ? (
+            <div className="confirm">
+              <p>{prompt[pending].q}</p>
+              <div className="actions">
+                <button className="primary" onClick={confirmPending}>
+                  {prompt[pending].yes}
+                </button>
+                <button onClick={() => setPending(null)}>{prompt[pending].no}</button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="actions">
+                <button onClick={onNewGame}>Ván mới</button>
+                <button onClick={() => setFlipped((f) => !f)}>Lật bàn cờ</button>
+              </div>
+              {!game.result && (
+                <div className="actions">
+                  <button onClick={() => setPending('draw')}>{me} cầu hòa</button>
+                  <button className="danger" onClick={() => setPending('resign')}>
+                    {me} xin thua
+                  </button>
+                </div>
+              )}
+            </>
+          )}
         </aside>
       </main>
     </div>
