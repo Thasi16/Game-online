@@ -12,7 +12,7 @@ import {
   sameSquare,
 } from '../engine';
 import { BoardView, isTarget } from './BoardView';
-import { LabelStyle, PIECE_ORDER, pieceLabel } from './pieces';
+import { PIECE_ORDER, pieceLabel } from './pieces';
 
 const SIDE_NAME: Record<Side, string> = { r: 'Đỏ', b: 'Đen' };
 
@@ -20,7 +20,6 @@ export function App() {
   const [game, setGame] = useState<GameState>(() => newGame());
   const [selected, setSelected] = useState<Square | null>(null);
   const [flipped, setFlipped] = useState(false);
-  const [labelStyle, setLabelStyle] = useState<LabelStyle>('han');
 
   const board = game.board;
   const lastMove = game.history.length > 0 ? game.history[game.history.length - 1].move : null;
@@ -77,11 +76,10 @@ export function App() {
 
       <main>
         <section className="board-area">
-          <CapturedRow side={topSide} pieces={captured[topSide]} labelStyle={labelStyle} />
+          <CapturedRow side={topSide} pieces={captured[topSide]} />
           <BoardView
             board={board}
             flipped={flipped}
-            labelStyle={labelStyle}
             selected={selected}
             targets={targets}
             lastMove={lastMove}
@@ -89,7 +87,7 @@ export function App() {
             interactive={interactive}
             onSquareClick={onSquareClick}
           />
-          <CapturedRow side={bottomSide} pieces={captured[bottomSide]} labelStyle={labelStyle} />
+          <CapturedRow side={bottomSide} pieces={captured[bottomSide]} />
         </section>
 
         <aside className="panel">
@@ -101,9 +99,6 @@ export function App() {
           <div className="actions">
             <button onClick={restart}>Ván mới</button>
             <button onClick={() => setFlipped((f) => !f)}>Lật bàn cờ</button>
-            <button onClick={() => setLabelStyle((s) => (s === 'han' ? 'vi' : 'han'))}>
-              {labelStyle === 'han' ? 'Chữ Việt' : 'Chữ Hán'}
-            </button>
           </div>
         </aside>
       </main>
@@ -111,7 +106,7 @@ export function App() {
   );
 }
 
-function CapturedRow({ side, pieces, labelStyle }: { side: Side; pieces: Piece[]; labelStyle: LabelStyle }) {
+function CapturedRow({ side, pieces }: { side: Side; pieces: Piece[] }) {
   const sorted = [...pieces].sort((a, b) => PIECE_ORDER[a.type] - PIECE_ORDER[b.type]);
   return (
     <div className="captured">
@@ -120,8 +115,8 @@ function CapturedRow({ side, pieces, labelStyle }: { side: Side; pieces: Piece[]
         <span className="captured-none">chưa mất quân nào</span>
       ) : (
         sorted.map((p, i) => (
-          <span key={i} className={`mini side-${p.side}${labelStyle === 'vi' ? ' vi' : ''}`}>
-            {pieceLabel(p, labelStyle)}
+          <span key={i} className={`mini side-${p.side}`}>
+            {pieceLabel(p)}
           </span>
         ))
       )}

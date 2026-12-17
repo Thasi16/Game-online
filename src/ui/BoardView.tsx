@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { Board, COLS, Move, ROWS, Side, Square, fileNumber, findKing, sameSquare } from '../engine';
-import { LabelStyle, pieceLabel } from './pieces';
+import { pieceLabel } from './pieces';
 
 const CELL = 60;
 const PAD = 60;
@@ -11,7 +11,6 @@ const R = 26;
 interface Props {
   board: Board;
   flipped: boolean;
-  labelStyle: LabelStyle;
   selected: Square | null;
   targets: Square[];
   lastMove: Move | null;
@@ -23,7 +22,6 @@ interface Props {
 export function BoardView({
   board,
   flipped,
-  labelStyle,
   selected,
   targets,
   lastMove,
@@ -75,8 +73,8 @@ export function BoardView({
         >
           <circle r={R} className="piece-outer" />
           <circle r={R - 4} className="piece-inner" />
-          <text dy="0.36em" className={labelStyle === 'vi' ? 'label-vi' : 'label-han'}>
-            {pieceLabel(p, labelStyle)}
+          <text dy="0.36em" className="label-han">
+            {pieceLabel(p)}
           </text>
         </g>,
       );
