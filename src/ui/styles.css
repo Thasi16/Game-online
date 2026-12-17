@@ -49,7 +49,6 @@ main { display: flex; gap: 20px; align-items: flex-start; }
 .piece-inner { fill: none; stroke-width: 1.5; }
 .piece text { text-anchor: middle; font-weight: 700; pointer-events: none; }
 .label-han { font-size: 28px; font-family: 'Noto Serif CJK SC', 'Songti SC', 'SimSun', serif; }
-.label-vi { font-size: 21px; }
 .side-r .piece-inner { stroke: var(--red); }
 .side-r text { fill: var(--red); }
 .side-b .piece-inner { stroke: var(--black); }
@@ -74,7 +73,6 @@ main { display: flex; gap: 20px; align-items: flex-start; }
   display: inline-flex; align-items: center; justify-content: center; font-weight: 700;
   font-family: 'Noto Serif CJK SC', 'Songti SC', 'SimSun', serif; font-size: 16px;
 }
-.mini.vi { font-family: inherit; font-size: 12px; }
 .mini.side-r { color: var(--red); border-color: var(--red); }
 .mini.side-b { color: var(--black); border-color: var(--black); }
 
