@@ -38,6 +38,8 @@ export interface Room {
   settings: RoomSettings;
   members: Record<string, Member>;
   table: Table;
+  /** Dữ liệu bàn chưa chuẩn hoá (phòng chơi bài lưu dạng khác). */
+  rawTable: unknown;
 }
 
 export interface ChatMessage {
@@ -81,18 +83,19 @@ export function parseRoom(code: string, snap: DataSnapshot): Room | null {
     code,
     createdAt: v.createdAt ?? 0,
     settings: {
-      game: v.settings.game === 'chess' ? 'chess' : 'xiangqi',
+      game: (['chess', 'poker', 'blackjack', 'sam'] as const).find((g) => g === v.settings.game) ?? 'xiangqi',
       totalMs: v.settings.totalMs,
       perMoveMs: v.settings.perMoveMs ?? 0,
       incMs: v.settings.incMs ?? 0,
     },
     members,
     table: normalizeTable(v.table),
+    rawTable: v.table ?? null,
   };
 }
 
 /** Tạo phòng mới với mã ngẫu nhiên chưa dùng. */
-export async function createRoom(settings: RoomSettings): Promise<string> {
+export async function createRoom(settings: RoomSettings, table: object = { gameNo: 0 }): Promise<string> {
   await ensureUser();
   for (let attempt = 0; attempt < 8; attempt++) {
     const code = randomCode();
@@ -101,7 +104,7 @@ export async function createRoom(settings: RoomSettings): Promise<string> {
       (cur) => {
         if (cur !== null) return undefined; // mã đã có người dùng: thử mã khác
         const now = serverNow();
-        return { createdAt: now, touchedAt: now, settings, table: { gameNo: 0 } };
+        return { createdAt: now, touchedAt: now, settings, table };
       },
       { applyLocally: false },
     );

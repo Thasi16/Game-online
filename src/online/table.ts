@@ -6,6 +6,7 @@
  * Không có máy chủ riêng: mọi người trong phòng cùng sửa nút `table`, và hàm ở đây
  * kiểm tra nước đi bằng bộ máy luật trước khi ghi.
  */
+import type { CardKind } from '../cards/types';
 import {
   GameResult,
   GameState,
@@ -38,8 +39,8 @@ export const CLOCK_GRACE_MS = 1_500;
 export type GameKind = 'xiangqi' | 'chess';
 
 export interface RoomSettings {
-  /** Loại cờ (phòng cũ không có trường này là cờ tướng). */
-  game?: GameKind;
+  /** Loại cờ / bài (phòng cũ không có trường này là cờ tướng). */
+  game?: GameKind | CardKind;
   /** Tổng thời gian mỗi bên (ms). */
   totalMs: number;
   /** Giới hạn mỗi nước (ms), 0 = không giới hạn. */

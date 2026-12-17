@@ -1,0 +1,173 @@
+import { describe, expect, it } from 'vitest';
+import { seededRng } from './cards';
+import { evaluate } from './pokerEval';
+import { handValue, blackjack, BjState } from './blackjack';
+import { beats, parseCombo, instantWin, sam, SamState, checkPlay, allCombos } from './sam';
+import { poker, PkState, PkAction, BIG_BLIND } from './poker';
+import { addBot, act, due, newCardTable, sitDown, startHand, CARD_GAMES, inHand } from './table';
+import type { CardKind } from './types';
+
+const h = (s: string) => s.split(' ');
+
+describe('poker evaluate', () => {
+  it('ranks categories', () => {
+    const cat = (s: string) => evaluate(h(s)).category;
+    expect(cat('AS KS QS JS TS 2D 3C')).toBe(8);
+    expect(cat('AS AD AC AH 2S 3D 4C')).toBe(7);
+    expect(cat('KS KD KC 2H 2S 3D 4C')).toBe(6);
+    expect(cat('2S 7S 9S JS KS 3D 4C')).toBe(5);
+    expect(cat('AS 2D 3C 4H 5S 9D KC')).toBe(4);
+    expect(cat('7S 7D 7C 2H 4S 9D KC')).toBe(3);
+    expect(cat('7S 7D 2C 2H 4S 9D KC')).toBe(2);
+    expect(cat('7S 7D 3C 2H 4S 9D KC')).toBe(1);
+    expect(cat('7S 8D 3C 2H 4S 9D KC')).toBe(0);
+  });
+  it('compares kickers and wheel', () => {
+    const sc = (s: string) => evaluate(h(s)).score;
+    expect(sc('AS AD KC 7H 4S')).toBeGreaterThan(sc('AS AD QC JH 9S'));
+    expect(sc('6S 2D 3C 4H 5S')).toBeGreaterThan(sc('AS 2D 3C 4H 5S'));
+    expect(sc('TS JD QC KH AS')).toBeGreaterThan(sc('9S TD JC QH KS'));
+  });
+});
+
+describe('blackjack', () => {
+  it('counts aces', () => {
+    expect(handValue(h('AS KD'))).toEqual({ total: 21, soft: true });
+    expect(handValue(h('AS AD 9C'))).toEqual({ total: 21, soft: true });
+    expect(handValue(h('AS 6D 9C'))).toEqual({ total: 16, soft: false });
+  });
+});
+
+describe('sâm combos', () => {
+  const c = (s: string) => parseCombo(h(s));
+  it('parses', () => {
+    expect(c('3S')).toEqual({ type: 'single', len: 1, top: 3 });
+    expect(c('2S 2D')).toEqual({ type: 'pair', len: 2, top: 15 });
+    expect(c('AS 2D 3C')?.type).toBe('straight');
+    expect(c('QS KD AC')?.top).toBe(14);
+    expect(c('KS AD 2C')).toBeNull();
+    expect(c('3S 4D 6C')).toBeNull();
+  });
+  it('beats', () => {
+    expect(beats(c('4S')!, c('3D')!)).toBe(true);
+    expect(beats(c('2S')!, c('AD')!)).toBe(true);
+    expect(beats(c('5S 5D 5C 5H')!, c('2D')!)).toBe(true);
+    expect(beats(c('5S 5D 5C 5H')!, c('2D 2S')!)).toBe(false);
+    expect(beats(c('4S 5D 6C')!, c('AS 2D 3C')!)).toBe(true);
+    expect(beats(c('4S 5D 6C 7C')!, c('AS 2D 3C')!)).toBe(false);
+  });
+  it('instant wins', () => {
+    expect(instantWin(h('2S 2D 2C 2H 3S 5D 7C 9H JS KD'))).toBe('Tứ quý 2');
+    expect(instantWin(h('3S 3D 5C 5H 7S 7D 9C 9H JS JD'))).toBe('5 đôi');
+    expect(instantWin(h('3S 4D 5C 6H 7S 8D 9C TH JS QD'))).toBe('Sảnh rồng');
+    expect(instantWin(h('3S 4D 5C 6H 7S 8D 9C TH JS JD'))).toBeNull();
+  });
+  it('báo 1 forces highest single', () => {
+    const s = sam.newHand(
+      [
+        { id: 'a', name: 'A', chips: 1000 },
+        { id: 'b', name: 'B', chips: 1000 },
+      ],
+      null,
+      seededRng(3),
+    ) as SamState;
+    const st: SamState = { ...s, phase: 'play', turn: 0, current: null, winner: -1, result: null };
+    st.players = [
+      { ...s.players[0], hand: h('3S 5D 9C') },
+      { ...s.players[1], hand: h('KS') },
+    ];
+    expect(checkPlay(st, 0, ['3S'])).toMatch(/lớn nhất/);
+    expect(checkPlay(st, 0, ['9C'])).toBeNull();
+  });
+  it('finds straights in hand', () => {
+    const combos = allCombos(h('AS 2D 3C 4H QS KD'));
+    expect(combos.some((x) => x.length === 4 && parseCombo(x)?.type === 'straight')).toBe(true);
+    expect(combos.some((x) => x.join() === 'QS,KD,AS')).toBe(true);
+  });
+});
+
+/** Chơi nhiều ván toàn máy: ván luôn kết thúc, tổng tiền không đổi (trừ nhà cái blackjack). */
+function simulate(kind: CardKind, bots: number, hands: number, seed: number) {
+  const rng = seededRng(seed);
+  let t = newCardTable(kind, 0);
+  t = sitDown(t, 0, { uid: 'me', name: 'Tôi' });
+  for (let i = 0; i < bots; i++) t = addBot(t);
+  let now = 1000;
+  for (let k = 0; k < hands; k++) {
+    t = startHand(t, now, rng);
+    const before = Object.values(t.chips).reduce((a, b) => a + b, 0);
+    let steps = 0;
+    while (inHand(t)) {
+      now += 1000;
+      const def = CARD_GAMES[kind];
+      const w = def.waiting(t.hand);
+      const meIdx = t.hand.players.findIndex((p: { id: string }) => p.id === 'me');
+      if (w.includes(meIdx)) t = act(t, 'me', def.bot(t.hand, meIdx, rng), now, rng);
+      else t = due(t, null, now, rng) ?? t;
+      if (++steps > 2000) throw new Error('stuck');
+    }
+    const after = Object.values(t.chips).reduce((a, b) => a + b, 0);
+    if (kind !== 'blackjack') expect(after).toBe(before);
+    for (const v of Object.values(t.chips)) expect(v).toBeGreaterThanOrEqual(0);
+  }
+  return t;
+}
+
+describe('full games with bots', () => {
+  it('poker', () => {
+    for (let s = 1; s <= 6; s++) simulate('poker', 1 + (s % 5), 8, s);
+  }, 60_000);
+  it('blackjack', () => {
+    for (let s = 1; s <= 6; s++) simulate('blackjack', s % 5, 30, s);
+  });
+  it('sâm', () => {
+    for (let s = 1; s <= 6; s++) simulate('sam', 1 + (s % 4), 25, s);
+  });
+});
+
+describe('poker rules', () => {
+  it('heads-up: button posts small blind and acts first', () => {
+    const s = poker.newHand(
+      [
+        { id: 'a', name: 'A', chips: 1000 },
+        { id: 'b', name: 'B', chips: 1000 },
+      ],
+      null,
+      seededRng(1),
+    ) as PkState;
+    expect(s.players[s.button].bet).toBe(10);
+    expect(s.players[1 - s.button].bet).toBe(BIG_BLIND);
+    expect(s.turn).toBe(s.button);
+  });
+  it('side pot when short stack all-in', () => {
+    let s = poker.newHand(
+      [
+        { id: 'a', name: 'A', chips: 100 },
+        { id: 'b', name: 'B', chips: 1000 },
+        { id: 'c', name: 'C', chips: 1000 },
+      ],
+      null,
+      seededRng(9),
+    ) as PkState;
+    const rng = seededRng(2);
+    let guard = 0;
+    while (s.street !== 'done' && guard++ < 50) {
+      const p = s.players[s.turn];
+      const a = p.id === 'a' ? { t: 'raise', to: p.bet + p.chips } : s.currentBet > p.bet ? { t: 'call' } : { t: 'check' };
+      s = poker.apply(s, s.turn, a as PkAction, rng) as PkState;
+    }
+    expect(s.players.reduce((x, p) => x + p.chips, 0)).toBe(2100);
+    expect(s.players[0].chips === 0 || s.players[0].chips <= 300).toBe(true);
+  });
+});
+
+describe('blackjack hand', () => {
+  it('pays and finishes', () => {
+    let s = blackjack.newHand([{ id: 'a', name: 'A', chips: 1000 }], null, seededRng(4)) as BjState;
+    s = blackjack.apply(s, 0, { t: 'bet', amount: 100 }, seededRng(1)) as BjState;
+    let guard = 0;
+    while (s.phase === 'play' && guard++ < 20) s = blackjack.apply(s, 0, { t: 'stand' }, seededRng(1)) as BjState;
+    expect(s.phase).toBe('done');
+    expect([900, 1000, 1100, 1150]).toContain(s.players[0].chips);
+  });
+});
