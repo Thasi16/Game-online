@@ -1,15 +1,20 @@
 /**
- * Cảnh 3D bàn cờ vua. Bộ quân dựng hoàn toàn bằng mã (tiện xoay và đùn khối),
- * không dùng tệp mô hình nào nên không vướng bản quyền, nhẹ cho điện thoại.
+ * Cảnh 3D bàn cờ vua.
+ * Mức đồ họa cao: bàn và bộ quân là mô hình "Chess Set" của Poly Haven (CC0, tác giả Riley Queen),
+ * đã nén lại thành public/3d/chess_set.glb. Mức thấp (hoặc khi chưa tải xong): bộ quân dựng bằng mã.
  */
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { ChessPiece, ChessPieceType } from '../../chess/engine';
 import { PieceScene } from './pieceScene';
-import { woodGrain } from './tabletop';
+import { Quality, asset, woodGrain } from './tabletop';
 
 const MARGIN = 0.6;
 const BW = 8 + 2 * MARGIN;
-const THICK = 0.34;
+const THICK = 0.3;
+/** Mô hình Poly Haven: mỗi ô rộng 0.0578881 m; phóng lên để một ô = 1 đơn vị cảnh. */
+const GLB_SCALE = 1 / 0.05788809;
 const SEG = 20; // số mặt khi tiện tròn: đủ mịn mà vẫn ít đa giác
 
 type Profile = [number, number][];
@@ -38,7 +43,11 @@ const KNIGHT_HEAD: [number, number][] = [
 ];
 
 /** Dựng cảnh cờ vua 3D trong `container`. Hàng 0 là hàng 8 (phía Đen, xa người cầm Trắng). */
-export function createChessScene(container: HTMLElement): PieceScene<ChessPiece> {
+export function createChessScene(container: HTMLElement, quality: Quality): PieceScene<ChessPiece> {
+  const high = quality === 'high';
+  /** Mẫu quân từ mô hình (khoá 'wK', 'bQ'...), có khi đã tải xong. */
+  let models: Map<string, THREE.Object3D> | null = null;
+  let procBoard: THREE.Mesh | null = null;
   const geos = new Map<ChessPieceType, THREE.BufferGeometry[]>();
   let mats: Record<'w' | 'b', THREE.MeshStandardMaterial> | null = null;
 
@@ -78,13 +87,44 @@ export function createChessScene(container: HTMLElement): PieceScene<ChessPiece>
     rows: 8,
     boardWidth: BW,
     boardDepth: BW,
-    polar: 0.7,
-    fitHeight: 1.35,
+    polar: 0.52,
+    fitHeight: high ? 1.7 : 1.35,
     top: THICK,
-    ringRadius: 0.42,
+    ringRadius: 0.44,
     ringOnTop: 0,
     squareSize: 1,
     lift: 0.35,
+    dotRadius: 0.2,
+    async prepare(t) {
+      if (!high) return;
+      const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+      const gltf = await loader.loadAsync(asset('chess_set.glb')).catch(() => null);
+      if (!gltf) return;
+      const map = new Map<string, THREE.Object3D>();
+      gltf.scene.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh) {
+          m.castShadow = o.name !== 'board';
+          m.receiveShadow = true;
+          t.track(m.geometry);
+          for (const mat of [m.material].flat()) t.track(mat);
+        }
+      });
+      for (const o of [...gltf.scene.children]) map.set(o.name, o);
+      const board = map.get('board');
+      if (board) {
+        // Bàn đá cẩm thạch của mô hình thay cho bàn vẽ tay; mặt bàn nằm đúng độ cao THICK.
+        // Bọc trong nhóm: nút của mô hình đã mang sẵn phép biến đổi giải nén (quantize), không được ghi đè.
+        const holder = new THREE.Group();
+        holder.add(board);
+        holder.scale.setScalar(GLB_SCALE);
+        holder.rotation.y = Math.PI;
+        holder.position.y = THICK - 0.017392 * GLB_SCALE;
+        t.scene.add(holder);
+        if (procBoard) procBoard.visible = false;
+      }
+      models = map;
+    },
     buildBoard(t) {
       const tex = t.track(new THREE.CanvasTexture(boardCanvas()));
       tex.colorSpace = THREE.SRGBColorSpace;
@@ -96,8 +136,19 @@ export function createChessScene(container: HTMLElement): PieceScene<ChessPiece>
       board.receiveShadow = true;
       board.castShadow = true;
       t.scene.add(board);
+      procBoard = board;
     },
     makePiece(p, t) {
+      const model = models?.get(p.color + p.type);
+      if (model) {
+        const g = new THREE.Group();
+        const inner = new THREE.Group();
+        inner.scale.setScalar(GLB_SCALE);
+        inner.add(model.clone());
+        g.add(inner);
+        g.userData.glb = true;
+        return g;
+      }
       mats ??= {
         w: t.track(new THREE.MeshStandardMaterial({ color: 0xf1e6cf, roughness: 0.38 })),
         b: t.track(new THREE.MeshStandardMaterial({ color: 0x2b2520, roughness: 0.32, metalness: 0.05 })),
@@ -122,8 +173,8 @@ export function createChessScene(container: HTMLElement): PieceScene<ChessPiece>
       return group;
     },
     // Mã quay nghiêng (Trắng nhìn sang trái, Đen sang phải) để thấy rõ đầu ngựa; quân khác tròn xoay.
-    facing: (p) => (p.type !== 'N' ? 0 : p.color === 'w' ? Math.PI / 2 : -Math.PI / 2),
-  });
+    facing: (p) => (p.type !== 'N' ? 0 : models ? -Math.PI / 2 : p.color === 'w' ? Math.PI / 2 : -Math.PI / 2),
+  }, quality);
 }
 
 function boardCanvas(): HTMLCanvasElement {
