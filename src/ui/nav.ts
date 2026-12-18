@@ -43,6 +43,8 @@ export function routeUrl(r: Route): string {
 export function navigate(r: Route): void {
   history.pushState(null, '', routeUrl(r));
   dispatchEvent(new PopStateEvent('popstate'));
+  // Trang mới luôn mở từ đầu (không giữ chỗ cuộn của trang cũ).
+  window.scrollTo(0, 0);
 }
 
 const NAME_KEY = 'co-tuong:ten';
