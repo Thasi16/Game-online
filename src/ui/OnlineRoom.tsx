@@ -563,7 +563,7 @@ function SeatPanel(props: {
   if (mySide) {
     return (
       <div className="confirm">
-        <p>Bạn đã ngồi bên {sn[mySide]}. Đang chờ người chơi còn lại…</p>
+        <p>Bạn đã ngồi bên {sn[mySide]}. Đang chờ người thứ hai vào ngồi.</p>
         <div className="actions">
           <button onClick={() => act((t) => standUp(t, uid))}>Đứng dậy (chỉ xem)</button>
         </div>

@@ -55,6 +55,7 @@ export function CardTableView({ table, me, myName, now, send, away, local }: Pro
   const summary = hand && !playing ? def.summary(hand) : null;
 
   useTurnSound(myTurn, table.handNo);
+  useTurnScroll(myTurn, table.handNo);
 
   const doAct = (a: unknown) => send((t, n) => act(t, me, a, n, cryptoRng));
 
@@ -166,6 +167,22 @@ export function CardTableView({ table, me, myName, now, send, away, local }: Pro
 function useTurnSound(myTurn: boolean, handNo: number) {
   useEffect(() => {
     if (myTurn) playSound('move');
+  }, [myTurn, handNo]);
+}
+
+/** Đến lượt mình: cuộn sao cho thấy cả bài của mình lẫn các nút (màn hình thấp như điện thoại). */
+function useTurnScroll(myTurn: boolean, handNo: number) {
+  useEffect(() => {
+    if (!myTurn) return;
+    const seat = document.querySelector('.felt .seat.me');
+    const bar = document.querySelector('.felt .action-bar');
+    if (!seat || !bar) return;
+    const top = seat.getBoundingClientRect().top;
+    const bottom = bar.getBoundingClientRect().bottom;
+    if (top >= 0 && bottom <= innerHeight) return;
+    // Ưu tiên đáy khung nút nằm sát đáy màn hình, nhưng không đẩy khung bài của mình lên quá mép trên.
+    const delta = Math.min(bottom - innerHeight + 8, top - 4);
+    if (delta > 0) scrollBy({ top: delta, behavior: 'smooth' });
   }, [myTurn, handNo]);
 }
 

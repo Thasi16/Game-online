@@ -409,6 +409,4 @@ button.copy { padding: 5px 10px; border: 1px solid var(--accent); color: var(--a
 .felt .note { color: var(--ink); font-weight: 600; }
 @media (max-width: 860px) {
   .chat-list { height: 130px; }
-  /* Nút Bỏ bài / Theo / Đánh luôn nằm trong màn hình. */
-  .felt .action-bar { position: sticky; bottom: 6px; z-index: 5; background: rgba(23,79,53,.97); box-shadow: 0 -4px 14px rgba(0,0,0,.3); }
 }

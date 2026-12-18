@@ -6,7 +6,7 @@ import { CARD_GAMES, RECONNECT_MS, due, handIdx, inHand, seatOf, standUp } from 
 import { CardError, cryptoRng } from '../../cards/cards';
 import type { CardKind } from '../../cards/types';
 import { Chat } from '../Chat';
-import { SoundToggle } from '../shared';
+import { Modal, SoundToggle } from '../shared';
 import { CardTableView, Change } from './CardTableView';
 import { CARD_TEXT } from './CardHome';
 import { CardGuideButton } from './CardGuide';
@@ -115,17 +115,6 @@ export function CardRoomScreen({ room, uid, name, chat, now, onLeave }: Props) {
           <CardTableView table={table} me={uid} myName={name} now={now} send={send} away={away} />
         </section>
         <aside className="panel">
-          {confirmLeave && (
-            <div className="confirm">
-              <p>Bạn đang trong ván. Rời phòng thì máy sẽ tự bỏ bài / dằn / bỏ lượt thay bạn. Vẫn rời?</p>
-              <div className="actions">
-                <button className="primary" onClick={leave}>
-                  Rời phòng
-                </button>
-                <button onClick={() => setConfirmLeave(false)}>Ở lại</button>
-              </div>
-            </div>
-          )}
           {seatOf(table, uid) < 0 && <p className="note">Bạn đang xem. Bấm "Ngồi vào" ở ghế trống để chơi từ ván sau.</p>}
           <div className="actions">
             <SoundToggle />
@@ -148,6 +137,17 @@ export function CardRoomScreen({ room, uid, name, chat, now, onLeave }: Props) {
           <Chat code={code} name={name} uid={uid} messages={chat} />
         </aside>
       </main>
+      {confirmLeave && (
+        <Modal title="Rời phòng giữa ván?" onClose={() => setConfirmLeave(false)}>
+          <p>Bạn đang trong ván. Rời phòng thì máy sẽ tự bỏ bài / dằn / bỏ lượt thay bạn.</p>
+          <div className="actions">
+            <button className="primary" onClick={leave}>
+              Rời phòng
+            </button>
+            <button onClick={() => setConfirmLeave(false)}>Ở lại</button>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }
