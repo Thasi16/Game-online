@@ -424,3 +424,11 @@ button.copy { padding: 5px 10px; border: 1px solid var(--accent); color: var(--a
 .view-toggle:hover { background: #fff; }
 .board-holder.is-3d .view-toggle { background: rgba(30,20,12,.65); color: #f8ecd0; border-color: rgba(255,255,255,.2); }
 .board3d.chess3d { aspect-ratio: 1 / 0.86; }
+.felt { position: relative; }
+.felt-center { position: relative; }
+.felt-center > .view-toggle { top: 6px; right: 6px; }
+.board3d.cards3d { aspect-ratio: 1 / 0.58; border-radius: 16px; }
+.felt.is-3d .felt-center { align-items: stretch; padding: 0; }
+/* Ở chế độ 3D lá bài đã nằm trên bàn, khung ghế chỉ còn tên, giờ, nút. */
+.felt.is-3d .seat .pc-row, .felt.is-3d .seat .sam-count { display: none; }
+.felt.is-3d .seat.empty { min-height: 0; }

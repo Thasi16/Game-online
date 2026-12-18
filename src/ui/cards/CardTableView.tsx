@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useMemo, useState } from 'react';
+import { ReactNode, Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { Card } from '../../cards/cards';
 import { BJ_MAX_BET, BJ_MIN_BET, BjState, bjOptions, handValue, isBlackjack } from '../../cards/blackjack';
 import { PkState, pkOptions } from '../../cards/poker';
@@ -21,6 +21,10 @@ import {
 import { cryptoRng } from '../../cards/cards';
 import { CardRow, PlayingCard } from './PlayingCard';
 import { playSound } from '../sounds';
+import { ViewToggle, use3D } from '../view3d';
+
+// Three.js chỉ tải khi bật 3D.
+const CardTable3D = lazy(() => import('./CardTable3D'));
 
 export type Change = (t: CardTable, now: number) => CardTable | null;
 
@@ -124,14 +128,22 @@ export function CardTableView({ table, me, myName, now, send, away, local }: Pro
     );
   };
 
+  const [is3D, set3D] = use3D();
   const startWhy = canStart(table);
   const nextIn = !playing && hand && deadline ? secs(deadline - now) : null;
 
   return (
-    <div className={`felt kind-${table.kind}`}>
+    <div className={`felt kind-${table.kind}${is3D ? ' is-3d' : ''}`}>
       <div className="seats-top">{others.map((s) => seatBox(s, false))}</div>
       <div className="felt-center">
-        <Center kind={table.kind} hand={hand} />
+        <ViewToggle is3D={is3D} onChange={set3D} />
+        {is3D ? (
+          <Suspense fallback={<Center kind={table.kind} hand={hand} />}>
+            <CardTable3D table={table} me={me} />
+          </Suspense>
+        ) : (
+          <Center kind={table.kind} hand={hand} />
+        )}
         {summary && (
           <div className="summary">
             {summary.lines.map((l, i) => (
