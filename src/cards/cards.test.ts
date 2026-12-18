@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { seededRng } from './cards';
-import { evaluate } from './pokerEval';
+import { describeHand, evaluate } from './pokerEval';
 import { handValue, blackjack, BjState } from './blackjack';
 import { beats, parseCombo, instantWin, sam, SamState, checkPlay, allCombos } from './sam';
 import { poker, PkState, PkAction, BIG_BLIND } from './poker';
@@ -27,6 +27,19 @@ describe('poker evaluate', () => {
     expect(sc('AS AD KC 7H 4S')).toBeGreaterThan(sc('AS AD QC JH 9S'));
     expect(sc('6S 2D 3C 4H 5S')).toBeGreaterThan(sc('AS 2D 3C 4H 5S'));
     expect(sc('TS JD QC KH AS')).toBeGreaterThan(sc('9S TD JC QH KS'));
+  });
+});
+
+describe('poker describeHand', () => {
+  const d = (cs: string) => describeHand(evaluate(cs.split(' ')));
+  it('nói rõ lá quyết định', () => {
+    expect(d('KS KD 7C 4H 2D 9S 3C')).toBe('Một đôi K');
+    expect(d('JS JD 4C 4H 2D 9S 3C')).toBe('Thú (hai đôi) J và 4');
+    expect(d('9S 9D 9C 4H 4D AS 3C')).toBe('Cù lũ 9 đè 4');
+    expect(d('5S 6D 7C 8H 9D AS 2C')).toBe('Sảnh đến 9');
+    expect(d('AS 2D 3C 4H 5D 9S JC')).toBe('Sảnh đến 5');
+    expect(d('AS KD 7C 4H 2D 9S 3C')).toBe('Mậu thầu (A cao nhất)');
+    expect(d('TS TD TC TH 2D 9S 3C')).toBe('Tứ quý 10');
   });
 });
 

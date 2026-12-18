@@ -70,3 +70,36 @@ export function evaluate(cards: Card[]): Eval {
   go(0);
   return best;
 }
+
+const RANK_TEXT = (v: number) => (v === 14 ? 'A' : v === 13 ? 'K' : v === 12 ? 'Q' : v === 11 ? 'J' : String(v));
+
+/** Tên tay bài kèm lá quyết định, vd "Một đôi K", "Thú (hai đôi) J và 4", "Sảnh đến 9". */
+export function describeHand(e: Eval): string {
+  const name = HAND_NAMES[e.category];
+  const tb: number[] = [];
+  let n = e.score;
+  for (let i = 0; i < 5; i++) {
+    tb.unshift(n % 16);
+    n = Math.floor(n / 16);
+  }
+  const [a, b] = tb.map(RANK_TEXT);
+  switch (e.category) {
+    case 0:
+      return `${name} (${a} cao nhất)`;
+    case 1:
+    case 3:
+    case 7:
+      return `${name} ${a}`;
+    case 2:
+      return `${name} ${a} và ${b}`;
+    case 4:
+      return `${name} đến ${a}`;
+    case 5:
+      return `${name} (${a} cao nhất)`;
+    case 6:
+      return `${name} ${a} đè ${b}`;
+    case 8:
+      return a === 'A' ? 'Thùng phá sảnh lớn nhất (đến A)' : `${name} đến ${a}`;
+  }
+  return name;
+}

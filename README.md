@@ -50,11 +50,11 @@ Vào Vercel, chọn "Add New Project", import repo này. Vercel tự nhận ra �
 ## Luật kết thúc ván
 
 - Bên đến lượt không còn nước đi hợp lệ thì thua (bị chiếu bí hoặc bị vây hết nước).
-- Thế cờ lặp lại 3 lần: nếu chỉ một bên nước nào cũng chiếu thì bên đó thua (chiếu dai), còn lại xử hòa.
+- Thế cờ lặp lại 3 lần: nếu chỉ một bên nước nào cũng chiếu thì bên đó thua (chiếu dai); nếu chỉ một bên
+  nước nào cũng đuổi bắt một quân (không được bảo vệ) thì bên đó thua (đuổi dai); còn lại xử hòa.
 - 60 nước mỗi bên không ăn quân nào: hòa.
 - Cả hai bên không còn Xe, Mã, Pháo, Tốt: hòa.
 - Xin thua, hoặc hai bên đồng ý hòa.
-- Chưa có luật "đuổi dai" (đuổi bắt một quân liên tục).
 
 Ván đang chơi được lưu trong trình duyệt (localStorage), tải lại trang vẫn còn.
 

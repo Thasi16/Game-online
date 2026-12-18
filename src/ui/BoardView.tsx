@@ -2,6 +2,9 @@ import { JSX, useRef } from 'react';
 import { draggedLast, useBoardDrag, useTrackedPieces } from './boardCommon';
 import { Board, COLS, Move, ROWS, Side, Square, fileNumber, findKing, sameSquare } from '../engine';
 import { pieceLabel } from './pieces';
+import { keyProps } from './boardCommon';
+
+const PIECE_NAME = { K: 'Tướng', A: 'Sĩ', E: 'Tượng', H: 'Mã', R: 'Xe', C: 'Pháo', P: 'Tốt' } as const;
 
 const CELL = 60;
 const PAD = 60;
@@ -106,8 +109,11 @@ export function BoardView({
   for (let r = 0; r < ROWS; r++)
     for (let c = 0; c < COLS; c++) {
       const draggable = !!canDrag?.({ r, c });
+      const focusable = draggable || isTarget(targets, { r, c });
+      const p = board[r][c];
       hit.push(
         <rect
+          {...(focusable ? keyProps(() => onSquareClick({ r, c }), `${p ? `${PIECE_NAME[p.type]} ${p.side === 'r' ? 'Đỏ' : 'Đen'}` : 'Ô trống'}, cột ${fileNumber(bottomSide, c)}, hàng ${bottomSide === 'r' ? ROWS - r : r + 1}`) : {})}
           key={`hit${r}-${c}`}
           x={x(c) - CELL / 2}
           y={y(r) - CELL / 2}
@@ -127,7 +133,7 @@ export function BoardView({
       className={`board${interactive ? '' : ' readonly'}${dragging ? ' is-dragging' : ''}`}
       {...handlers}
       viewBox={`0 0 ${W} ${H}`}
-      role="img"
+      role={interactive ? 'group' : 'img'}
       aria-label="Bàn cờ tướng"
     >
       <rect x={0} y={0} width={W} height={H} rx={14} className="board-bg" />

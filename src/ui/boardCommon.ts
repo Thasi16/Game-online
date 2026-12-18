@@ -152,3 +152,18 @@ export function draggedLast<P>(placed: Placed<P>[], dragging: Drag | null): Plac
   const isD = (p: Placed<P>) => Number(p.r === dragging.from.r && p.c === dragging.from.c);
   return [...placed].sort((a, b) => isD(a) - isD(b));
 }
+
+/** Cho một ô bàn cờ nhận phím Tab, Enter/Space (dùng bàn phím hoặc trình đọc màn hình). */
+export function keyProps(activate: () => void, label: string) {
+  return {
+    tabIndex: 0,
+    role: 'button',
+    'aria-label': label,
+    onKeyDown: (e: { key: string; preventDefault: () => void }) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        activate();
+      }
+    },
+  };
+}
