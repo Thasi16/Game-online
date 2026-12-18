@@ -410,3 +410,16 @@ button.copy { padding: 5px 10px; border: 1px solid var(--accent); color: var(--a
 @media (max-width: 860px) {
   .chat-list { height: 130px; }
 }
+
+/* Bàn 3D và nút chuyển 2D/3D */
+.board-holder { position: relative; }
+.board-holder > .board { width: 100%; }
+.board3d { width: 100%; aspect-ratio: 1 / 0.92; border-radius: 14px; overflow: hidden; background: #2a1d14; }
+.view-toggle {
+  position: absolute; top: 6px; right: 6px; z-index: 2; padding: 3px 9px; border-radius: 8px;
+  font-size: .8rem; font-weight: 700; letter-spacing: .03em;
+  background: rgba(255,250,241,.88); color: var(--ink); border: 1px solid var(--border);
+  box-shadow: 0 1px 3px rgba(0,0,0,.18);
+}
+.view-toggle:hover { background: #fff; }
+.board-holder.is-3d .view-toggle { background: rgba(30,20,12,.65); color: #f8ecd0; border-color: rgba(255,255,255,.2); }

@@ -15,7 +15,8 @@ import {
   sameSquare,
   undoMoves,
 } from '../engine';
-import { BoardView, isTarget } from './BoardView';
+import { isTarget } from './BoardView';
+import { XiangqiBoard } from './XiangqiBoard';
 import { GuideButton } from './Guide';
 import { navigate } from './nav';
 import { materialLead } from './pieces';
@@ -163,7 +164,7 @@ export function App() {
       <main>
         <section className="board-area">
           <CapturedRow side={topSide} pieces={captured[topSide]} lead={materialLead(captured, topSide)} />
-          <BoardView
+          <XiangqiBoard
             board={board}
             flipped={flipped}
             selected={interactive ? selected : null}
