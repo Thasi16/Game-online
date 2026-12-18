@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { GameResult, GameState, Side, Square, capturedUntil, isInCheck, legalTargets, newGame, opposite, playMove, repetitionWarning, sameSquare } from '../engine';
 import { OnlineGame, decodeMove, encodeMove, gameState } from '../online/table';
-import { BoardView, isTarget } from './BoardView';
+import { isTarget } from './BoardView';
+import { XiangqiBoard } from './XiangqiBoard';
 import { Pane, PaneArgs } from './pane';
 import { materialLead } from './pieces';
 import { CapturedRow, RepetitionNote, SIDE_NAME, resultText } from './shared';
@@ -75,7 +76,7 @@ export function useXiangqiPane({ active, g, playing, mySide, onMove }: PaneArgs)
         <>
           {top}
           <CapturedRow side={topSide} pieces={captured[topSide]} lead={materialLead(captured, topSide)} />
-          <BoardView
+          <XiangqiBoard
             board={board}
             flipped={flipped}
             selected={myTurn ? selected : null}

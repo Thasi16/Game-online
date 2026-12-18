@@ -4,7 +4,7 @@ import { Side } from '../../engine';
 import { OnlineGame, chessState } from '../../online/table';
 import { Pane, PaneArgs } from '../pane';
 import { useMoveSounds } from '../sounds';
-import { ChessBoardView } from './ChessBoardView';
+import { ChessBoard } from './ChessBoard';
 import { CHESS_SEAT_NAME, ChessCapturedRow, ChessRepetitionNote, PromotionPicker, chessLead, chessResultText, chessSoundInfo, chessTargets } from './chessUi';
 
 /** Ghế 'r' của phòng là bên Trắng. */
@@ -92,7 +92,7 @@ export function useChessPane({ active, g, playing, mySide, onMove }: PaneArgs): 
         <>
           {top}
           <ChessCapturedRow color={topColor} pieces={captured[topColor]} lead={chessLead(board, topColor)} />
-          <ChessBoardView
+          <ChessBoard
             board={board}
             flipped={flipped}
             selected={myTurn ? selected : null}

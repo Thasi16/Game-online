@@ -21,7 +21,7 @@ import {
 import { navigate } from '../nav';
 import { FOCUS_KEY, GameOverDialog, SoundToggle, useStoredFlag } from '../shared';
 import { useMoveSounds } from '../sounds';
-import { ChessBoardView } from './ChessBoardView';
+import { ChessBoard } from './ChessBoard';
 import { ChessGuideButton } from './ChessGuide';
 import { COLOR_NAME, ChessCapturedRow, ChessRepetitionNote, PromotionPicker, chessLead, chessResultText, chessSoundInfo, chessTargets } from './chessUi';
 
@@ -161,7 +161,7 @@ export function ChessApp() {
       <main>
         <section className="board-area">
           <ChessCapturedRow color={topColor} pieces={captured[topColor]} lead={chessLead(pos.board, topColor)} />
-          <ChessBoardView
+          <ChessBoard
             board={pos.board}
             flipped={flipped}
             selected={interactive ? selected : null}

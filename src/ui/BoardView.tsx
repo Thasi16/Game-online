@@ -12,7 +12,7 @@ const W = PAD * 2 + CELL * (COLS - 1);
 const H = PAD * 2 + CELL * (ROWS - 1);
 const R = 26;
 
-interface Props {
+export interface BoardProps {
   board: Board;
   flipped: boolean;
   selected: Square | null;
@@ -41,7 +41,7 @@ export function BoardView({
   canDrag,
   onSelect,
   onDrop,
-}: Props) {
+}: BoardProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const placed = useTrackedPieces(board, (p) => p.side + p.type);
 
