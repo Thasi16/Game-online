@@ -3,7 +3,7 @@
  * Có chia pot phụ khi có người tất tay (all-in).
  */
 import { Card, CardError, Rng, newDeck, shuffle } from './cards';
-import { HAND_NAMES, evaluate } from './pokerEval';
+import { HAND_NAMES, describeHand, evaluate } from './pokerEval';
 import type { CardGameDef, HandPlayerIn, HandSummary } from './types';
 import { fmtDelta } from './blackjack';
 
@@ -190,9 +190,9 @@ function finish(s: PkState): void {
       potNo++;
       const label = pots.length === 1 ? 'Pot' : potNo === 1 ? 'Pot chính' : `Pot phụ ${potNo - 1}`;
       const how = ws.length > 1 ? `chia đều cho ${ws.map((i) => s.players[i].name).join(', ')}` : `${s.players[ws[0]].name} ăn`;
-      lines.push(`${label} ${amount}: ${how} (${HAND_NAMES[evals[ws[0]]!.category]})`);
+      lines.push(`${label} ${amount}: ${how} (${describeHand(evals[ws[0]]!)})`);
     }
-    for (const i of live) lines.push(`${s.players[i].name}: ${HAND_NAMES[evals[i]!.category]}`);
+    for (const i of live) lines.push(`${s.players[i].name}: ${describeHand(evals[i]!)}`);
   }
   s.result = { lines, winners: [...winners] };
 }

@@ -1,10 +1,12 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { onlineAvailable } from '../../online/config';
 import type { CardKind } from '../../cards/types';
-import { CARD_GAMES, newCardTable } from '../../cards/table';
+import { CARD_GAMES, newCardTable, sitDown } from '../../cards/table';
 import { navigate, saveName, savedName } from '../nav';
 import { CardGuideButton } from './CardGuide';
 
+
+type ErrAt = 'name' | 'create' | 'join';
 export const CARD_TEXT: Record<CardKind, { title: string; name: string; newbie: string }> = {
   poker: { title: 'Poker Online', name: 'poker', newbie: "Thứ tự mạnh yếu các bộ bài, cách cược và chia pot trong Texas Hold'em." },
   blackjack: { title: 'Blackjack Online', name: 'blackjack', newbie: 'Cách tính điểm, khi nào nên rút, gấp đôi, tách bài và cách nhà cái chơi.' },
@@ -22,7 +24,9 @@ export default function CardHome({ kind }: { kind: CardKind }) {
   const [code, setCode] = useState('');
   const [bots, setBots] = useState(LOCAL_BOTS[kind]);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setErrorState] = useState<{ at: ErrAt; msg: string } | null>(null);
+  const setError = (msg: string, at: ErrAt = 'name') => setErrorState(msg ? { at, msg } : null);
+  const errorFor = (at: ErrAt) => (error?.at === at ? <p className="error" role="alert">{error.msg}</p> : null);
 
   useEffect(() => {
     if (!onlineAvailable) return;
@@ -45,11 +49,19 @@ export default function CardHome({ kind }: { kind: CardKind }) {
     setBusy(true);
     setError('');
     try {
-      const [{ createRoom }, { cardTableRaw }] = await Promise.all([import('../../online/room'), import('../../cards/online')]);
-      const c = await createRoom({ game: kind, totalMs: 0, perMoveMs: turn * 1000, incMs: 0 }, cardTableRaw(newCardTable(kind, turn * 1000)));
+      const n = name.trim();
+      const [{ createRoom }, { cardTableRaw }, { ensureUser }] = await Promise.all([
+        import('../../online/room'),
+        import('../../cards/online'),
+        import('../../online/firebase'),
+      ]);
+      // Người tạo phòng được xếp ngồi luôn ghế đầu tiên.
+      const uid = await ensureUser();
+      const table = sitDown(newCardTable(kind, turn * 1000), 0, { uid, name: n });
+      const c = await createRoom({ game: kind, totalMs: 0, perMoveMs: turn * 1000, incMs: 0 }, cardTableRaw(table));
       navigate({ page: 'room', code: c });
     } catch (err) {
-      setError(`Không tạo được phòng: ${(err as Error).message}`);
+      setError(`Không tạo được phòng: ${(err as Error).message}`, 'create');
       setBusy(false);
     }
   }
@@ -59,18 +71,18 @@ export default function CardHome({ kind }: { kind: CardKind }) {
     if (!needName()) return;
     const { normalizeCode, isValidCode, roomExists } = await import('../../online/room');
     const c = normalizeCode(code);
-    if (!isValidCode(c)) return setError('Mã phòng gồm 6 ký tự');
+    if (!isValidCode(c)) return setError('Mã phòng gồm 6 ký tự', 'join');
     setBusy(true);
     setError('');
     try {
       if (!(await roomExists(c))) {
-        setError(`Không có phòng ${c}`);
+        setError(`Không có phòng ${c}. Kiểm tra lại mã, hoặc phòng đã bị xoá vì mọi người đã rời.`, 'join');
         setBusy(false);
         return;
       }
       navigate({ page: 'room', code: c });
     } catch (err) {
-      setError(`Không vào được phòng: ${(err as Error).message}`);
+      setError(`Không vào được phòng: ${(err as Error).message}`, 'join');
       setBusy(false);
     }
   }
@@ -103,10 +115,13 @@ export default function CardHome({ kind }: { kind: CardKind }) {
         <section className="card">
           <label className="field">
             <span>Tên của bạn</span>
-            <input value={name} maxLength={24} onChange={(e) => setName(e.target.value)} placeholder="Ví dụ: Duy" />
+            <input value={name} maxLength={24} onChange={(e) => {
+                setName(e.target.value);
+                if (error?.at === 'name') setError('');
+              }} placeholder="Ví dụ: Duy" />
           </label>
           <p className="muted small">Mỗi người bắt đầu với 1000 chip ảo. Hết chip thì được nạp lại 1000 ở ván sau.</p>
-          {error && <p className="error">{error}</p>}
+          {errorFor('name')}
         </section>
 
         <section className="card">
@@ -145,6 +160,7 @@ export default function CardHome({ kind }: { kind: CardKind }) {
             Tối đa {def.maxPlayers} người ngồi bàn{kind === 'blackjack' ? ' (nhà cái là máy)' : ''}, người đến sau xem. Ghế trống có thể thêm máy.
           </p>
           {!onlineAvailable && <p className="note">Chế độ online chưa được bật.</p>}
+          {errorFor('create')}
           <div className="actions">
             <button className="primary" disabled={busy || !onlineAvailable}>
               Tạo phòng
@@ -156,8 +172,12 @@ export default function CardHome({ kind }: { kind: CardKind }) {
           <h2>Vào phòng có sẵn</h2>
           <label className="field">
             <span>Mã phòng</span>
-            <input className="code-input" value={code} maxLength={8} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="VD: K7PX2M" />
+            <input className="code-input" value={code} maxLength={8} onChange={(e) => {
+                setCode(e.target.value.toUpperCase());
+                if (error?.at === 'join') setError('');
+              }} placeholder="VD: K7PX2M" />
           </label>
+          {errorFor('join')}
           <div className="actions">
             <button className="primary" disabled={busy || !onlineAvailable}>
               Vào phòng

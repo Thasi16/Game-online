@@ -83,7 +83,9 @@ export default function CardLocal({ kind }: { kind: CardKind }) {
         <h1>{CARD_TEXT[kind].title.replace(' Online', '')}</h1>
         <span className="subtitle">Chơi với máy · chip ảo</span>
         <CardGuideButton kind={kind} className="link guide-link" />
-        <SoundToggle />
+        <div className="actions">
+          <SoundToggle />
+        </div>
       </header>
       {error && <p className="error">{error}</p>}
       <CardTableView table={table} me={ME} myName={savedName() || 'Bạn'} now={now} send={send} local />

@@ -5,7 +5,6 @@ import { cardAction, parseCardTable } from '../../cards/online';
 import { CARD_GAMES, RECONNECT_MS, due, handIdx, inHand, seatOf, standUp } from '../../cards/table';
 import { CardError, cryptoRng } from '../../cards/cards';
 import type { CardKind } from '../../cards/types';
-import { navigate } from '../nav';
 import { Chat } from '../Chat';
 import { SoundToggle } from '../shared';
 import { CardTableView, Change } from './CardTableView';
@@ -18,12 +17,12 @@ interface Props {
   name: string;
   chat: ChatMessage[];
   now: number;
-  /** Gọi trước khi rời phòng bằng nút (để không bị tính rời hai lần). */
-  onLeft: () => void;
+  /** Rời phòng: chuyển trang ngay, `job` (dọn ghế, rời phòng) chạy nền. */
+  onLeave: (job: () => Promise<unknown>) => void;
 }
 
 /** Phòng chơi bài online. */
-export function CardRoomScreen({ room, uid, name, chat, now, onLeft }: Props) {
+export function CardRoomScreen({ room, uid, name, chat, now, onLeave }: Props) {
   const { code, members } = room;
   const table = parseCardTable(room.rawTable);
   const kind = room.settings.game as CardKind;
@@ -49,25 +48,27 @@ export function CardRoomScreen({ room, uid, name, chat, now, onLeft }: Props) {
   const busy = useRef(false);
   const last = useRef(0);
   useEffect(() => {
-    if (!table || busy.current || now - last.current < 600) return;
+    // Chỉ làm trọng tài khi mình đã có tên trong phòng (tránh xếp mình ra khỏi ghế lúc vừa tạo phòng).
+    if (!table || !members[uid] || busy.current || now - last.current < 600) return;
     if (!due(table, members, now, cryptoRng)) return;
     busy.current = true;
     last.current = now;
     cardAction(code, (t, n) => due(t, members, n, cryptoRng))
       .catch(() => {})
       .finally(() => (busy.current = false));
-  }, [now, table, members, code]);
+  }, [now, table, members, code, uid]);
 
   if (!table) return <p className="app">Dữ liệu bàn bị hỏng.</p>;
 
   const playingMe = inHand(table) && handIdx(table, uid) >= 0;
 
-  async function leave() {
+  function leave() {
     if (playingMe && !confirmLeave) return setConfirmLeave(true);
-    onLeft();
-    if (seatOf(table!, uid) >= 0 && !playingMe) await cardAction(code, (t) => standUp(t, uid)).catch(() => {});
-    await leaveRoom(code).catch(() => {});
-    navigate({ page: 'lobby', game: kind });
+    const seated = seatOf(table!, uid) >= 0 && !playingMe;
+    onLeave(async () => {
+      if (seated) await cardAction(code, (t) => standUp(t, uid)).catch(() => {});
+      await leaveRoom(code);
+    });
   }
 
   async function copyLink() {

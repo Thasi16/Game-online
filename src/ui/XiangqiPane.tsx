@@ -78,7 +78,7 @@ export function useXiangqiPane({ active, g, playing, mySide, onMove }: PaneArgs)
           <BoardView
             board={board}
             flipped={flipped}
-            selected={selected}
+            selected={myTurn ? selected : null}
             targets={targets}
             lastMove={lastMove}
             checkSide={checkSide}

@@ -1,5 +1,5 @@
 /** Phần giao diện dùng chung của cờ vua: tên quân, kết quả, hàng quân bị ăn, chọn quân phong cấp. */
-import { ChessGame, ChessPiece, ChessPieceType, ChessReason, Color, PromoType, Sq, legalMovesFrom } from '../../chess/engine';
+import { ChessBoard, ChessGame, ChessPiece, ChessPieceType, ChessReason, Color, PromoType, Sq, legalMovesFrom } from '../../chess/engine';
 import { Modal } from '../shared';
 
 export const COLOR_NAME: Record<Color, string> = { w: 'Trắng', b: 'Đen' };
@@ -17,10 +17,11 @@ export function glyph(t: ChessPieceType): string {
 export const CHESS_VALUE: Record<ChessPieceType, number> = { K: 0, Q: 9, R: 5, B: 3, N: 3, P: 1 };
 const ORDER: Record<ChessPieceType, number> = { K: 0, Q: 1, R: 2, B: 3, N: 4, P: 5 };
 
-/** Chênh lệch quân của bên `color`: điểm quân đã ăn trừ điểm quân đã mất. */
-export function chessLead(lost: Record<Color, ChessPiece[]>, color: Color): number {
-  const sum = (ps: ChessPiece[]) => ps.reduce((t, p) => t + CHESS_VALUE[p.type], 0);
-  return sum(lost[color === 'w' ? 'b' : 'w']) - sum(lost[color]);
+/** Chênh lệch quân của bên `color`, đếm theo quân đang có trên bàn (nên tính cả quân phong cấp). */
+export function chessLead(board: ChessBoard, color: Color): number {
+  let n = 0;
+  for (const row of board) for (const p of row) if (p) n += (p.color === color ? 1 : -1) * CHESS_VALUE[p.type];
+  return n;
 }
 
 export function chessResultText(winner: Color | null, reason: ChessReason | string, names?: Partial<Record<Color, string>>): string {

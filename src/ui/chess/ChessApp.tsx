@@ -152,17 +152,19 @@ export function ChessApp() {
         <button onClick={undo} disabled={!canUndo}>
           ↶ Đi lại
         </button>
-        <button onClick={() => setFocus(false)}>Thoát chế độ tập trung</button>
+        <button className="exit-focus" onClick={() => setFocus(false)}>
+          Thoát chế độ tập trung
+        </button>
         <ChessRepetitionNote show={warning} />
       </div>
 
       <main>
         <section className="board-area">
-          <ChessCapturedRow color={topColor} pieces={captured[topColor]} lead={chessLead(captured, topColor)} />
+          <ChessCapturedRow color={topColor} pieces={captured[topColor]} lead={chessLead(pos.board, topColor)} />
           <ChessBoardView
             board={pos.board}
             flipped={flipped}
-            selected={selected}
+            selected={interactive ? selected : null}
             targets={targets}
             lastMove={lastMove}
             checkColor={checkColor}
@@ -172,7 +174,7 @@ export function ChessApp() {
             onSelect={setSelected}
             onDrop={onDrop}
           />
-          <ChessCapturedRow color={bottomColor} pieces={captured[bottomColor]} lead={chessLead(captured, bottomColor)} />
+          <ChessCapturedRow color={bottomColor} pieces={captured[bottomColor]} lead={chessLead(pos.board, bottomColor)} />
         </section>
 
         <aside className="panel">

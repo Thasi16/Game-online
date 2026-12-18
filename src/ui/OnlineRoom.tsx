@@ -25,7 +25,7 @@ import {
   sit,
   standUp,
 } from '../online/table';
-import { isCardGame, navigate, saveName, savedName } from './nav';
+import { AnyGame, isCardGame, navigate, saveName, savedName } from './nav';
 import { GuideButton } from './Guide';
 import { ChessGuideButton } from './chess/ChessGuide';
 import { useChessPane } from './chess/ChessPane';
@@ -34,6 +34,16 @@ import { useXiangqiPane } from './XiangqiPane';
 
 /** Rời phòng khi trang này bị đóng (chuyển trang). Hoãn một chút để React StrictMode gắn lại không bị tính là rời. */
 let pendingLeave: { code: string; timer: number } | null = null;
+/** Phòng vừa bấm "Rời phòng": việc dọn phòng đang chạy nền, không cần rời lần nữa khi trang đóng. */
+let leavingCode: string | null = null;
+
+/** Rời phòng ngay: chuyển trang luôn, việc dọn phòng (xin thua, nhường ghế, xoá phòng trống) chạy sau. */
+function leaveNow(code: string, game: AnyGame, job: () => Promise<unknown>) {
+  leavingCode = code;
+  cancelPendingLeave();
+  navigate({ page: 'lobby', game });
+  job().catch(() => {});
+}
 
 export default function OnlineRoom({ code }: { code: string }) {
   const [name, setName] = useState(savedName);
@@ -92,6 +102,7 @@ function RoomView({ code, name }: { code: string; name: string }) {
   // Vào phòng: ghi tên vào danh sách, tự đánh dấu offline khi mất kết nối.
   useEffect(() => {
     if (!uid || !exists) return;
+    if (leavingCode === code) leavingCode = null;
     if (pendingLeave?.code === code) {
       clearTimeout(pendingLeave.timer);
       pendingLeave = null;
@@ -102,6 +113,7 @@ function RoomView({ code, name }: { code: string; name: string }) {
     return () => {
       cancelled = true;
       stop?.();
+      if (leavingCode === code) return;
       pendingLeave = {
         code,
         timer: window.setTimeout(() => {
@@ -112,10 +124,16 @@ function RoomView({ code, name }: { code: string; name: string }) {
     };
   }, [code, name, uid, exists]);
 
+  const gameKind = room?.settings.game;
+  useEffect(() => {
+    const names: Record<string, string> = { xiangqi: 'Cờ tướng', chess: 'Cờ vua', poker: 'Poker', blackjack: 'Blackjack', sam: 'Sâm lốc' };
+    document.title = `Phòng ${code}${gameKind ? ` · ${names[gameKind] ?? ''}` : ''}`;
+  }, [code, gameKind]);
+
   if (authError) return <Message text={`Không kết nối được máy chủ: ${authError}`} />;
   if (room === undefined) return <Message text={`Đang vào phòng ${code}…`} />;
   if (room === null) return <Message text={`Không tìm thấy phòng ${code}. Có thể mọi người đã rời phòng nên phòng đã bị xoá.`} />;
-  if (isCardGame(room.settings.game)) return <CardRoomScreen room={room} uid={uid!} name={name} chat={chat} now={now} onLeft={cancelPendingLeave} />;
+  if (isCardGame(room.settings.game)) return <CardRoomScreen room={room} uid={uid!} name={name} chat={chat} now={now} onLeave={(job) => leaveNow(code, room.settings.game as AnyGame, job)} />;
   return <RoomScreen room={room} uid={uid!} name={name} chat={chat} now={now} />;
 }
 
@@ -245,16 +263,13 @@ function RoomScreen({ room, uid, name, chat, now }: ScreenProps) {
   const round = g?.result ? `sau-${table.gameNo}` : `truoc-${table.gameNo + 1}`;
   const watching = watchingRound === round;
 
-  async function leave() {
+  function leave() {
     if (playing && mySide && confirm !== 'leave') return setConfirm('leave');
-    setConfirm(null);
-    if (playing && mySide) await act((t, n) => resign(t, uid, settings, n));
-    if (pendingLeave) {
-      clearTimeout(pendingLeave.timer);
-      pendingLeave = null;
-    }
-    await leaveRoom(code).catch(() => {});
-    navigate({ page: 'lobby', game: kind });
+    const wasPlaying = playing && !!mySide;
+    leaveNow(code, kind, async () => {
+      if (wasPlaying) await tableAction(code, (t, n) => resign(t, uid, settings, n)).catch(() => {});
+      await leaveRoom(code);
+    });
   }
 
   async function copyLink() {
@@ -286,7 +301,7 @@ function RoomScreen({ room, uid, name, chat, now }: ScreenProps) {
   );
 
   return (
-    <div className={`app room${kind === 'chess' ? ' chess' : ''}${focus ? ' focus' : ''}`}>
+    <div className={`app room${kind === 'chess' ? ' chess' : ''}${focus ? ' focus' : ''}${playing ? '' : ' waiting'}`}>
       <header>
         <button className="link" onClick={leave}>
           ← Rời phòng
@@ -303,7 +318,9 @@ function RoomScreen({ room, uid, name, chat, now }: ScreenProps) {
 
       <div className="focus-bar">
         {statusBox}
-        <button onClick={() => setFocus(false)}>Thoát chế độ tập trung</button>
+        <button className="exit-focus" onClick={() => setFocus(false)}>
+          Thoát chế độ tập trung
+        </button>
         {pane.warning}
       </div>
       {focus && error && <p className="error focus-error">{error}</p>}

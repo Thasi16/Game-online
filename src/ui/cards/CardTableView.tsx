@@ -1,7 +1,7 @@
 import { ReactNode, useEffect, useMemo, useState } from 'react';
 import { Card } from '../../cards/cards';
 import { BJ_MAX_BET, BJ_MIN_BET, BjState, bjOptions, handValue, isBlackjack } from '../../cards/blackjack';
-import { PkState, pkOptions, BIG_BLIND } from '../../cards/poker';
+import { PkState, pkOptions } from '../../cards/poker';
 import { COMBO_NAME, SamState, checkPlay, nextHasOne, sortSam } from '../../cards/sam';
 import {
   CARD_GAMES,
@@ -179,7 +179,7 @@ function SeatCards({ kind, hand, p, idx, mine, big }: { kind: string; hand: AnyP
         {p.folded && !mine ? <span className="muted small">Đã bỏ bài</span> : show ? <CardRow cards={p.hole} small={!big} /> : <CardRow cards={[]} hidden={2} small />}
         <div className="seat-status">
           {s.button === idx && <span className="dealer-btn" title="Người chia (nút D)">D</span>}
-          {p.bet > 0 && <span className="bet">Cược {p.bet}</span>}
+          {p.bet > 0 && !p.last?.endsWith(` ${p.bet}`) && <span className="bet">Cược {p.bet}</span>}
           {p.last && <span className="last">{p.last}</span>}
           {p.allIn && <span className="last allin">Tất tay</span>}
         </div>
@@ -282,6 +282,7 @@ function PokerActions({ s, idx, myTurn, doAct }: { s: PkState; idx: number; myTu
     ['½ pot', s.currentBet + Math.round(o.pot / 2)],
     ['Pot', s.currentBet + o.pot + o.toCall],
   ];
+  const verb = s.currentBet === 0 ? 'Cược' : 'Tố lên';
   const clamp = (v: number) => Math.max(o.minTo, Math.min(o.maxTo, v));
   return (
     <div className="action-bar">
@@ -298,7 +299,10 @@ function PokerActions({ s, idx, myTurn, doAct }: { s: PkState; idx: number; myTu
       </div>
       {o.canRaise && (
         <div className="raise">
-          <input type="range" min={o.minTo} max={o.maxTo} step={BIG_BLIND / 2} value={to} onChange={(e) => setTo(Number(e.target.value))} aria-label="Mức tố" />
+          <label className="raise-label">
+            {verb} tới <b>{to}</b> <span className="muted">(từ {o.minTo} đến {o.maxTo})</span>
+          </label>
+          <input type="range" min={o.minTo} max={o.maxTo} step={1} value={to} onChange={(e) => setTo(Number(e.target.value))} aria-label={`Mức ${verb.toLowerCase()}`} aria-valuetext={String(to)} />
           <div className="actions">
             {quick.map(([l, v]) => (
               <button key={l} onClick={() => setTo(clamp(v))}>
@@ -307,7 +311,7 @@ function PokerActions({ s, idx, myTurn, doAct }: { s: PkState; idx: number; myTu
             ))}
             <button onClick={() => setTo(o.maxTo)}>Tất tay</button>
             <button className="primary" onClick={() => doAct({ t: 'raise', to })}>
-              {to >= o.maxTo ? `Tất tay ${o.maxTo}` : `${s.currentBet === 0 ? 'Cược' : 'Tố lên'} ${to}`}
+              {to >= o.maxTo ? `Tất tay ${o.maxTo}` : `${verb} ${to}`}
             </button>
           </div>
         </div>
@@ -320,6 +324,7 @@ function BlackjackActions({ s, idx, myTurn, doAct }: { s: BjState; idx: number; 
   const p = s.players[idx];
   const max = Math.min(BJ_MAX_BET, p.chips);
   const [bet, setBet] = useState(Math.min(50, max));
+  const betOk = Number.isInteger(bet) && bet >= BJ_MIN_BET && bet <= max;
   if (s.phase === 'bet') {
     if (p.bet > 0) return <div className="action-bar muted">Bạn cược {p.bet}. Chờ mọi người đặt cược…</div>;
     return (
@@ -331,10 +336,13 @@ function BlackjackActions({ s, idx, myTurn, doAct }: { s: BjState; idx: number; 
             </button>
           ))}
           <input className="bet-input" type="number" min={BJ_MIN_BET} max={max} value={bet} onChange={(e) => setBet(Number(e.target.value))} aria-label="Tiền cược" />
-          <button className="primary" onClick={() => doAct({ t: 'bet', amount: bet })}>
-            Đặt cược {bet}
+          <button className="primary" disabled={!betOk} onClick={() => doAct({ t: 'bet', amount: bet })}>
+            Đặt cược {betOk ? bet : ''}
           </button>
         </div>
+        <p className={betOk ? 'muted small' : 'warn'}>
+          Cược từ {BJ_MIN_BET} đến {max} chip{betOk ? '' : `. Bạn đang nhập ${bet || 0}.`}
+        </p>
       </div>
     );
   }
@@ -397,7 +405,16 @@ function SamActions({ s, idx, myTurn, doAct }: { s: SamState; idx: number; myTur
             <button className="primary" disabled={!sel.length || !!why} onClick={() => { doAct({ t: 'play', cards: sel }); setSel([]); }}>
               Đánh
             </button>
-            {s.current && <button onClick={() => doAct({ t: 'pass' })}>Bỏ lượt</button>}
+            {s.current && (
+              <button
+                onClick={() => {
+                  doAct({ t: 'pass' });
+                  setSel([]);
+                }}
+              >
+                Bỏ lượt
+              </button>
+            )}
             {sel.length > 0 && <button onClick={() => setSel([])}>Bỏ chọn</button>}
           </div>
         </>

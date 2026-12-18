@@ -1,7 +1,7 @@
 import { JSX, useRef } from 'react';
 import { ChessBoard, ChessMove, Color, Sq, findKing } from '../../chess/engine';
-import { draggedLast, useBoardDrag, useTrackedPieces } from '../boardCommon';
-import { glyph } from './chessUi';
+import { draggedLast, keyProps, useBoardDrag, useTrackedPieces } from '../boardCommon';
+import { COLOR_NAME, PIECE_NAME, glyph } from './chessUi';
 
 const CELL = 60;
 const PAD = 24;
@@ -73,7 +73,7 @@ export function ChessBoardView(props: Props) {
       className={`board chess-board${interactive ? '' : ' readonly'}${dragging ? ' is-dragging' : ''}`}
       {...handlers}
       viewBox={`0 0 ${SIZE} ${SIZE}`}
-      role="img"
+      role={interactive ? 'group' : 'img'}
       aria-label="Bàn cờ vua"
     >
       <rect x={0} y={0} width={SIZE} height={SIZE} rx={12} className="chess-frame" />
@@ -101,7 +101,20 @@ export function ChessBoardView(props: Props) {
         Array.from({ length: 64 }, (_, i) => {
           const r = Math.floor(i / 8);
           const c = i % 8;
-          return <rect key={`h${i}`} x={x(c)} y={y(r)} width={CELL} height={CELL} className={`hit${canDrag?.({ r, c }) ? ' draggable' : ''}`} />;
+          const draggable = !!canDrag?.({ r, c });
+          const p = board[r][c];
+          const label = `${p ? `${PIECE_NAME[p.type]} ${COLOR_NAME[p.color]}` : 'Ô trống'} ${files[c]}${8 - r}`;
+          return (
+            <rect
+              key={`h${i}`}
+              {...(draggable || isTarget({ r, c }) ? keyProps(() => onSquareClick({ r, c }), label) : {})}
+              x={x(c)}
+              y={y(r)}
+              width={CELL}
+              height={CELL}
+              className={`hit${draggable ? ' draggable' : ''}`}
+            />
+          );
         })}
     </svg>
   );

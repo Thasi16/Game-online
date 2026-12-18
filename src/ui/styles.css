@@ -189,22 +189,63 @@ button.copy { padding: 5px 10px; border: 1px solid var(--accent); color: var(--a
 
 /* Chế độ tập trung: ẩn bảng bên, bàn cờ to hơn */
 .focus-bar { display: none; }
-.app.focus { max-width: none; }
+.app.focus { max-width: none; padding-top: 8px; padding-bottom: 8px; }
 .app.focus header { display: none; }
 .app.focus .panel { display: none; }
 .app.focus main { justify-content: center; }
-.app.focus .board-area {
-  max-width: none; flex: 0 1 auto;
-  width: min(100%, calc((100vh - var(--focus-chrome, 190px)) * 600 / 660));
-}
 .app.focus .focus-bar {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center;
   margin: 0 auto 8px; max-width: 900px;
 }
 .focus-bar .status { flex: 1 1 auto; }
 .focus-bar button { padding: 7px 12px; border: 1px solid var(--border); background: #fff; border-radius: 8px; }
-.app.room.focus { --focus-chrome: 290px; }
 .focus-bar .warn { flex: 1 1 100%; }
+/* Màn hình ngang: bàn cờ cao gần hết màn hình, tên / đồng hồ / quân bị ăn dời sang hai bên bàn. */
+@media (min-width: 861px) {
+  .app.focus .board-area {
+    max-width: none; width: 100%; flex: 1 1 auto;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr auto auto; column-gap: 16px; row-gap: 6px;
+  }
+  .app.focus .board-area > * { grid-column: 1; align-self: start; justify-self: end; max-width: 100%; }
+  .app.focus .board-area > .player-bar { min-width: 230px; }
+  .app.focus .board-area > .board {
+    grid-column: 2; grid-row: 1 / 6;
+    width: min(calc((100vh - 76px) * var(--ratio)), calc(100vw - 2 * 250px));
+  }
+  .app.focus .board-area > .board ~ * { grid-column: 3; grid-row: 4; align-self: end; justify-self: start; }
+  .app.focus .board-area > .board ~ :last-child { grid-row: 5; }
+  .app.focus .captured { flex-direction: column; align-items: flex-end; }
+  .app.focus .board ~ .captured { align-items: flex-start; }
+  .app.focus .captured .lead { margin-left: 0; }
+  .app.focus .focus-error { max-width: 900px; margin: 0 auto 8px; }
+}
+@media (max-width: 860px) {
+  .app.focus .board-area { width: min(100%, calc((100vh - 190px) * var(--ratio))); margin: 0 auto; }
+}
+
+/* Cỡ bàn cờ: không cao quá màn hình (để thấy cả tên / đồng hồ của mình), tỉ lệ rộng / cao của từng loại bàn. */
+.app { --ratio: 0.909; --chrome: 180px; }
+.app.chess { --ratio: 1; }
+.app.room { --chrome: 270px; }
+.app:not(.focus):not(.cards-app) .board-area { max-width: min(600px, calc((100vh - var(--chrome)) * var(--ratio))); }
+
+/* Điện thoại: dòng trạng thái (lượt, chiếu) và nút Đi lại nằm ngay trên bàn cờ. */
+@media (max-width: 860px) {
+  .app { --chrome: 250px; }
+  .app.room { --chrome: 300px; }
+  .app:not(.focus):not(.cards-app) .board-area { max-width: none; width: min(100%, calc((100vh - var(--chrome)) * var(--ratio))); margin: 0 auto; }
+  .app:not(.home) .focus-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 0 6px; }
+  .app:not(.focus) .focus-bar .exit-focus { display: none; }
+  .focus-bar .status { padding: 6px 8px; font-size: .98rem; }
+  .focus-bar button { padding: 6px 10px; }
+  .app:not(.focus) .panel > .status, .app:not(.focus) .panel > .warn { display: none; }
+  /* Chưa vào ván: chọn ghế / chỉ xem lên trước bàn cờ. */
+  .app.room.waiting .panel { order: -1; }
+  .app header { margin-bottom: 8px; row-gap: 4px; }
+  .app header h1 { font-size: 1.3rem; }
+  .app { padding: 10px; }
+}
 .guide-link { margin-left: auto; }
 
 /* Màn hình chọn loại cờ */
@@ -254,7 +295,6 @@ button.copy { padding: 5px 10px; border: 1px solid var(--accent); color: var(--a
 .promo-glyph { font-family: var(--chess-font); font-size: 44px; line-height: 1.1; }
 .promo.c-w .promo-glyph { color: #fff; -webkit-text-stroke: 1.5px #1f1f1f; }
 .promo.c-b .promo-glyph { color: #1f1f1f; }
-.app.chess.focus .board-area { width: min(100%, calc((100vh - var(--focus-chrome, 190px)) * 528 / 600)); }
 
 /* ===== Game bài ===== */
 .picker-group { max-width: 760px; margin: 22px auto 0; font-size: 1.05rem; color: var(--muted); font-weight: 600; }
@@ -315,7 +355,9 @@ button.copy { padding: 5px 10px; border: 1px solid var(--accent); color: var(--a
 .actions.center { justify-content: center; }
 .action-bar { background: rgba(0,0,0,.25); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 8px; align-items: center; }
 .action-bar p { margin: 0; }
-.action-bar .warn { color: #ffd54a; }
+.action-bar .warn { color: #7a5300; }
+.raise-label { font-size: .95rem; }
+.raise-label .muted { font-size: .85rem; }
 .raise { display: flex; flex-direction: column; gap: 6px; align-items: center; width: 100%; }
 .raise input[type=range] { width: min(360px, 100%); accent-color: #ffd54a; }
 .chip-btn { border-radius: 999px !important; min-width: 48px; }
@@ -362,3 +404,11 @@ button.copy { padding: 5px 10px; border: 1px solid var(--accent); color: var(--a
   .pc.small .pc-center { font-size: 14px; }
 }
 .center-text { text-align: center; }
+.hit:focus { outline: none; }
+.hit:focus-visible { fill: rgba(46,125,91,.22); stroke: var(--accent); stroke-width: 3; }
+.felt .note { color: var(--ink); font-weight: 600; }
+@media (max-width: 860px) {
+  .chat-list { height: 130px; }
+  /* Nút Bỏ bài / Theo / Đánh luôn nằm trong màn hình. */
+  .felt .action-bar { position: sticky; bottom: 6px; z-index: 5; background: rgba(23,79,53,.97); box-shadow: 0 -4px 14px rgba(0,0,0,.3); }
+}

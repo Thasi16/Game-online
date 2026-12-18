@@ -18,6 +18,8 @@ const CARD_PICKS: [CardKind, string, string, string][] = [
 ];
 
 /** Màn hình đầu tiên: chọn chơi cờ tướng hay cờ vua. */
+
+type ErrAt = 'name' | 'create' | 'join';
 export function GamePicker() {
   return (
     <div className="app home">
@@ -81,7 +83,14 @@ export function Home({ game }: { game: GameKind }) {
   const [inc, setInc] = useState(0);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setErrorState] = useState<{ at: ErrAt; msg: string } | null>(null);
+  const setError = (msg: string, at: ErrAt = 'name') => setErrorState(msg ? { at, msg } : null);
+  const errorFor = (at: ErrAt) => (error?.at === at ? <p className="error" role="alert">{error.msg}</p> : null);
+
+  // Tải sẵn hướng dẫn cờ vua để nút "Xem hướng dẫn" không bị mờ lúc đầu.
+  useEffect(() => {
+    if (game === 'chess') import('./chess/ChessGuide').catch(() => {});
+  }, [game]);
 
   useEffect(() => {
     if (!onlineAvailable) return;
@@ -109,7 +118,7 @@ export function Home({ game }: { game: GameKind }) {
       const c = await createRoom({ game, totalMs: total * 60_000, perMoveMs: perMove * 1000, incMs: inc * 1000 });
       navigate({ page: 'room', code: c });
     } catch (err) {
-      setError(`Không tạo được phòng: ${(err as Error).message}`);
+      setError(`Không tạo được phòng: ${(err as Error).message}`, 'create');
       setBusy(false);
     }
   }
@@ -120,20 +129,20 @@ export function Home({ game }: { game: GameKind }) {
     const { normalizeCode, isValidCode, roomExists } = await import('../online/room');
     const c = normalizeCode(code);
     if (!isValidCode(c)) {
-      setError('Mã phòng gồm 6 ký tự');
+      setError('Mã phòng gồm 6 ký tự', 'join');
       return;
     }
     setBusy(true);
     setError('');
     try {
       if (!(await roomExists(c))) {
-        setError(`Không có phòng ${c}`);
+        setError(`Không có phòng ${c}. Kiểm tra lại mã, hoặc phòng đã bị xoá vì mọi người đã rời.`, 'join');
         setBusy(false);
         return;
       }
       navigate({ page: 'room', code: c });
     } catch (err) {
-      setError(`Không vào được phòng: ${(err as Error).message}`);
+      setError(`Không vào được phòng: ${(err as Error).message}`, 'join');
       setBusy(false);
     }
   }
@@ -152,12 +161,15 @@ export function Home({ game }: { game: GameKind }) {
         <section className="card">
           <label className="field">
             <span>Tên của bạn</span>
-            <input value={name} maxLength={24} onChange={(e) => setName(e.target.value)} placeholder="Ví dụ: Duy" />
+            <input value={name} maxLength={24} onChange={(e) => {
+                setName(e.target.value);
+                if (error?.at === 'name') setError('');
+              }} placeholder="Ví dụ: Duy" />
           </label>
           {!onlineAvailable && (
             <p className="note">Chế độ online chưa được bật (trang chưa cấu hình Firebase). Vẫn chơi được trên một máy.</p>
           )}
-          {error && <p className="error">{error}</p>}
+          {errorFor('name')}
         </section>
 
         <form className="card" onSubmit={onCreate}>
@@ -192,6 +204,7 @@ export function Home({ game }: { game: GameKind }) {
               ))}
             </select>
           </label>
+          {errorFor('create')}
           <div className="actions">
             <button className="primary" disabled={busy || !onlineAvailable}>
               Tạo phòng
@@ -207,10 +220,14 @@ export function Home({ game }: { game: GameKind }) {
               className="code-input"
               value={code}
               maxLength={8}
-              onChange={(e) => setCode(e.target.value.toUpperCase())}
+              onChange={(e) => {
+                setCode(e.target.value.toUpperCase());
+                if (error?.at === 'join') setError('');
+              }}
               placeholder="VD: K7PX2M"
             />
           </label>
+          {errorFor('join')}
           <div className="actions">
             <button className="primary" disabled={busy || !onlineAvailable}>
               Vào phòng
@@ -231,7 +248,7 @@ export function Home({ game }: { game: GameKind }) {
           <p className="muted">{text.newbie}</p>
           <div className="actions">
             {game === 'chess' ? (
-              <Suspense fallback={<button disabled>Xem hướng dẫn</button>}>
+              <Suspense fallback={<button aria-busy="true">Xem hướng dẫn</button>}>
                 <ChessGuideButton label="Xem hướng dẫn" />
               </Suspense>
             ) : (

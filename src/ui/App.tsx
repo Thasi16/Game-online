@@ -154,7 +154,9 @@ export function App() {
         <button onClick={undo} disabled={!canUndo}>
           ↶ Đi lại
         </button>
-        <button onClick={() => setFocus(false)}>Thoát chế độ tập trung</button>
+        <button className="exit-focus" onClick={() => setFocus(false)}>
+          Thoát chế độ tập trung
+        </button>
         <RepetitionNote warning={warning} />
       </div>
 
@@ -164,7 +166,7 @@ export function App() {
           <BoardView
             board={board}
             flipped={flipped}
-            selected={selected}
+            selected={interactive ? selected : null}
             targets={targets}
             lastMove={lastMove}
             checkSide={checkSide}

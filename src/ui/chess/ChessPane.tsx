@@ -91,11 +91,11 @@ export function useChessPane({ active, g, playing, mySide, onMove }: PaneArgs): 
       return (
         <>
           {top}
-          <ChessCapturedRow color={topColor} pieces={captured[topColor]} lead={chessLead(captured, topColor)} />
+          <ChessCapturedRow color={topColor} pieces={captured[topColor]} lead={chessLead(board, topColor)} />
           <ChessBoardView
             board={board}
             flipped={flipped}
-            selected={selected}
+            selected={myTurn ? selected : null}
             targets={targets}
             lastMove={lastMove}
             checkColor={checkColor}
@@ -105,7 +105,7 @@ export function useChessPane({ active, g, playing, mySide, onMove }: PaneArgs): 
             onSelect={setSelected}
             onDrop={onDrop}
           />
-          <ChessCapturedRow color={bottomColor} pieces={captured[bottomColor]} lead={chessLead(captured, bottomColor)} />
+          <ChessCapturedRow color={bottomColor} pieces={captured[bottomColor]} lead={chessLead(board, bottomColor)} />
           {bottom}
           {promo && myColor && <PromotionPicker color={myColor} onPick={(t) => send(promo.from, promo.to, t)} onCancel={() => setPromo(null)} />}
         </>

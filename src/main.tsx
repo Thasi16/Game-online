@@ -21,6 +21,7 @@ function Root() {
     return () => removeEventListener('popstate', on);
   }, []);
   useEffect(() => {
+    if (route.page === 'room') return; // phòng tự đặt tiêu đề (có mã phòng)
     document.title = route.page === 'lobby' || route.page === 'local' ? TITLE[route.game] : 'Chơi cờ và bài online';
   }, [route]);
   const loading = <div className="app">Đang tải…</div>;
