@@ -7,7 +7,7 @@ const CELL = 60;
 const PAD = 24;
 const SIZE = PAD * 2 + CELL * 8;
 
-interface Props {
+export interface ChessBoardProps {
   board: ChessBoard;
   flipped: boolean;
   selected: Sq | null;
@@ -21,7 +21,7 @@ interface Props {
   onDrop?: (from: Sq, to: Sq) => void;
 }
 
-export function ChessBoardView(props: Props) {
+export function ChessBoardView(props: ChessBoardProps) {
   const { board, flipped, selected, targets, lastMove, checkColor, interactive, onSquareClick, canDrag, onSelect, onDrop } = props;
   const svgRef = useRef<SVGSVGElement>(null);
   const placed = useTrackedPieces(board, (p) => p.color + p.type);

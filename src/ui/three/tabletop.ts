@@ -9,6 +9,8 @@ export interface TabletopOptions {
   /** Kích thước vùng cần nhìn trọn (đơn vị cảnh): rộng theo trục x, sâu theo trục z. */
   fitWidth: number;
   fitDepth: number;
+  /** Chiều cao cao nhất cần thấy (quân đứng trên bàn). */
+  fitHeight?: number;
   /** Góc nghiêng mặc định tính từ phương thẳng đứng (radian). */
   polar?: number;
   /** Màu nền phía sau bàn. */
@@ -154,12 +156,12 @@ export class Tabletop {
   }
 
   private updateCamera() {
-    const { fitWidth, fitDepth } = this.opts;
+    const { fitWidth, fitDepth, fitHeight } = this.opts;
     const cam = this.camera;
     const az = this.baseAzimuth + this.azimuth;
     // Tìm khoảng cách nhỏ nhất để cả 4 góc bàn (kể cả quân đứng trên) nằm gọn trong khung hình.
     const corners: THREE.Vector3[] = [];
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const y of [0, 0.9]) corners.push(new THREE.Vector3((sx * fitWidth) / 2, y, (sz * fitDepth) / 2));
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const y of [0, fitHeight ?? 0.9]) corners.push(new THREE.Vector3((sx * fitWidth) / 2, y, (sz * fitDepth) / 2));
     const place = (d: number) => {
       cam.position.set(
         this.target.x + d * Math.sin(this.polar) * Math.sin(az),
