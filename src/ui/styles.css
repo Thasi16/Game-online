@@ -560,3 +560,47 @@ body.mode-3d .cards-app .panel { top: calc(var(--hud-head) + 10px); }
   body.mode-3d .felt.is-3d .hud-bottom { gap: 4px; padding: 4px 6px 6px; }
   body.mode-3d .felt.is-3d .hud-bottom .action-bar { padding: 6px 8px; gap: 6px; }
 }
+
+/* Poker: nói rõ số tiền phải theo; nút khoá thoáng chốc khi số tiền vừa đổi. */
+.to-call { margin: 0; font-size: .92rem; padding: 3px 10px; border-radius: 8px; background: #ffd54a; color: #2b2118; }
+.to-call.free { background: rgba(255,255,255,.14); color: inherit; }
+.action-bar.locked .actions button:disabled { opacity: .55; cursor: wait; }
+.felt .actions button.call { min-width: 150px; }
+
+/* Bài trên tay ở chế độ 3D: hàng bài 2D cố định ở đáy, trên khung tên và khung nút. */
+.hand-bar { display: flex; gap: 18px; justify-content: center; align-items: flex-end; padding: 16px 10px 4px; }
+.hand-group { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 12px; }
+.hand-group.active { box-shadow: 0 0 0 3px #ffd54a; }
+.hand-cards { display: flex; justify-content: center; }
+.hand-note { font-weight: 700; font-size: .85rem; background: rgba(12,20,15,.8); color: #fff; border-radius: 999px; padding: 1px 10px; }
+.hand-bar .pc {
+  width: 78px; height: 112px; border-radius: 9px; margin: 0 -6px; box-shadow: 0 6px 14px rgba(0,0,0,.45);
+  transition: transform .14s ease-out, filter .14s, box-shadow .14s; border: none; padding: 0;
+}
+.hand-bar .pc .pc-rank { font-size: 24px; }
+.hand-bar .pc .pc-suit { font-size: 19px; }
+.hand-bar .pc .pc-center { font-size: 42px; right: 8px; bottom: 6px; }
+.hand-bar.many .pc { margin: 0 -14px; }
+/* Rê chuột / chạm: lá sáng lên. Đã chọn: sáng hơn, to hơn một chút, nhô lên, viền vàng. */
+.hand-bar .pc.clickable:hover, .hand-bar .pc.clickable:focus-visible { transform: translateY(-6px); filter: brightness(1.08); box-shadow: 0 0 0 2px rgba(255,236,150,.9), 0 8px 16px rgba(0,0,0,.45); z-index: 1; }
+.hand-bar .pc.clickable:active { filter: brightness(1.12); }
+.hand-bar .pc.selected, .hand-bar .pc.selected:hover {
+  transform: translateY(-20px) scale(1.08); filter: brightness(1.15);
+  box-shadow: 0 0 0 3px #ffd54a, 0 0 18px rgba(255,213,74,.75), 0 10px 18px rgba(0,0,0,.45); z-index: 2;
+}
+@media (max-width: 600px) {
+  .hand-bar { gap: 10px; padding-top: 14px; }
+  .hand-bar .pc { width: 56px; height: 80px; margin: 0 -4px; }
+  .hand-bar .pc .pc-rank { font-size: 18px; }
+  .hand-bar .pc .pc-suit { font-size: 14px; }
+  .hand-bar .pc .pc-center { font-size: 28px; }
+  .hand-bar.many .pc { width: 44px; height: 66px; margin: 0 -7px; }
+  .hand-bar.many .pc .pc-center { font-size: 22px; }
+}
+@media (prefers-reduced-motion: reduce) { .hand-bar .pc { transition: none; } }
+
+/* Quân bị ăn ở 3D: nền sáng để thấy rõ cả quân đen. */
+body.mode-3d .app .board-area > .captured { background: rgba(255,250,241,.92); color: var(--ink); }
+body.mode-3d .app .board-area > .captured .captured-title,
+body.mode-3d .app .board-area > .captured .captured-none { color: var(--muted); }
+.hand-bar.few .pc { margin: 0 4px; }

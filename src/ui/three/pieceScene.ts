@@ -106,6 +106,7 @@ export class PieceScene<P> {
       fitHeight: cfg.top + (cfg.fitHeight ?? 0.5),
       polar: cfg.polar,
       quality,
+      viewKey: 'giao-dien:3d-goc-nhin-co',
     }));
     t.target.set(0, 0, 0.35);
     this.plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -cfg.top);

@@ -33,6 +33,10 @@ export interface TabletopOptions {
   views?: { name: string; polar: number }[];
   /** Mức cao: thấy căn phòng mờ phía sau (ảnh HDRI) thay vì nền một màu. */
   backdrop?: boolean;
+  /** Khoá localStorage để nhớ góc nhìn chọn sẵn đã chọn (giữ khi sang ván / trò khác cùng loại). */
+  viewKey?: string;
+  /** Khoảng HUD che chỉ tăng, không co lại theo từng lúc (bàn không to nhỏ liên tục khi khung nút đổi cỡ). */
+  stickyInsets?: boolean;
 }
 
 /** Mỗi khung hình gọi hàm này; trả về true nếu còn đang chuyển động. */
@@ -101,6 +105,8 @@ export class Tabletop implements TableControls {
   private grab: { id: number; x: number; y: number; moved: boolean } | null = null;
   /** Khoảng HUD che ở mỗi mép, đang chạy dần tới giá trị đo được để bàn không giật. */
   private ins = { t: 0, r: 0, b: 0, l: 0 };
+  private want = { t: 0, r: 0, b: 0, l: 0 };
+  private winSize = '';
   private polarMax: number;
   /** Độ nghiêng mặc định đổi theo tỉ lệ khung (màn hình dọc / ngang) cho tới khi người dùng tự nghiêng. */
   private polarFn: ((aspect: number) => number) | null;
@@ -122,6 +128,19 @@ export class Tabletop implements TableControls {
       { name: 'Thấp', polar: 0.88 },
     ];
     this.ins = { t: hud.t, r: hud.r, b: hud.b, l: hud.l };
+    this.want = { ...this.ins };
+    if (opts.viewKey) {
+      try {
+        const v = Number(localStorage.getItem(opts.viewKey));
+        if (Number.isInteger(v) && v > 0 && v < this.views.length) {
+          this.view = v;
+          this.polar = this.views[v].polar;
+          this.autoPolar = false;
+        }
+      } catch {
+        // bỏ qua
+      }
+    }
     // Cảnh là con của camera được vẽ theo camera (bài cầm trên tay).
     this.scene.add(this.camera);
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: high ? 'default' : 'low-power' });
@@ -259,12 +278,12 @@ export class Tabletop implements TableControls {
     }
   }
 
+  /** Về góc nhìn ban đầu của góc nhìn chọn sẵn đang dùng (bỏ xoay, phóng to). */
   resetView = () => {
-    this.autoPolar = true;
+    this.autoPolar = this.view === 0;
     this.azimuth = 0;
     this.zoom = 1;
-    this.view = 0;
-    this.polar = this.defaultPolar;
+    this.polar = this.views[this.view]?.polar ?? this.defaultPolar;
     this.updateCamera();
     this.notify();
   };
@@ -273,22 +292,35 @@ export class Tabletop implements TableControls {
   nextView() {
     this.autoPolar = this.view === this.views.length - 1;
     this.view = (this.view + 1) % this.views.length;
+    if (this.opts.viewKey)
+      try {
+        localStorage.setItem(this.opts.viewKey, String(this.view));
+      } catch {
+        // bỏ qua
+      }
     this.polar = this.views[this.view].polar;
     this.azimuth = 0;
     this.updateCamera();
     this.notify();
   }
 
-  private hudChanged = () => this.animate(this.insetStep);
+  private hudChanged = () => {
+    const size = `${innerWidth}x${innerHeight}`;
+    const reset = size !== this.winSize;
+    this.winSize = size;
+    for (const k of ['t', 'r', 'b', 'l'] as const)
+      this.want[k] = this.opts.stickyInsets && !reset ? Math.max(this.want[k], hud[k]) : hud[k];
+    this.animate(this.insetStep);
+  };
 
   private insetStep = (): boolean => {
     let busy = false;
     for (const k of ['t', 'r', 'b', 'l'] as const) {
-      const d = hud[k] - this.ins[k];
+      const d = this.want[k] - this.ins[k];
       if (Math.abs(d) > 0.5) {
         this.ins[k] += d * 0.22;
         busy = true;
-      } else this.ins[k] = hud[k];
+      } else this.ins[k] = this.want[k];
     }
     this.updateCamera();
     return busy;
