@@ -446,3 +446,117 @@ button.copy { padding: 5px 10px; border: 1px solid var(--accent); color: var(--a
 /* Ở chế độ 3D lá bài đã nằm trên bàn, khung ghế chỉ còn tên, giờ, nút. */
 .felt.is-3d .seat .pc-row, .felt.is-3d .seat .sam-count { display: none; }
 .felt.is-3d .seat.empty { min-height: 0; }
+
+/* ===== 3D toàn màn hình =====
+   Cảnh 3D phủ kín cửa sổ; tiêu đề, bảng bên, ghế, nút nổi lên trên như giao diện trong game.
+   view3d.tsx đo phần các lớp này che (--hud-t/r/b/l) để camera đặt bàn vào chỗ trống. */
+body.mode-3d { overflow: hidden; background: #1a120c; overscroll-behavior: none; }
+body.mode-3d .app { max-width: none; padding: 0; }
+body.mode-3d .board3d,
+body.mode-3d .board3d.chess3d,
+body.mode-3d .board3d.cards3d {
+  position: fixed; inset: 0; width: auto; height: auto; aspect-ratio: auto; border-radius: 0; z-index: 0; pointer-events: auto;
+  /* Chỗ chừa thêm trên / dưới bàn cho hàng nút, tên người chơi, quân bị ăn (camera đọc hai biến này). */
+  --pad-t: 46px; --pad-b: 46px;
+}
+body.mode-3d .board3d.cards3d { --pad-t: 0px; --pad-b: 0px; }
+body.mode-3d .app > header {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 5; margin: 0; padding: 8px 16px; align-items: center;
+  background: linear-gradient(rgba(18,12,8,.86), rgba(18,12,8,.62)); color: #f8ecd0; backdrop-filter: blur(6px);
+}
+body.mode-3d .app > header h1 { font-size: 1.3rem; }
+body.mode-3d .app > header .subtitle { color: #d9c7a8; }
+body.mode-3d .app > header .link { color: #ffd98a; }
+body.mode-3d .app > header .copy, body.mode-3d .app > header .actions button { background: rgba(255,255,255,.12); color: #f8ecd0; border-color: rgba(255,255,255,.3); }
+body.mode-3d main { display: block; }
+body.mode-3d .app .board-area {
+  position: fixed; z-index: 3; top: var(--hud-t); bottom: var(--hud-b); left: var(--hud-l); right: var(--hud-r);
+  max-width: none !important; width: auto !important; margin: 0 !important; padding: 6px 10px;
+  display: flex !important; flex-direction: column; justify-content: space-between; align-items: center; pointer-events: none;
+}
+body.mode-3d .app .board-area > * { pointer-events: auto; }
+body.mode-3d .app .board-area > .board-holder { position: static; height: 0; flex: 0 0 0; pointer-events: none; }
+body.mode-3d .app .board-area > .captured,
+body.mode-3d .app .board-area > .player-bar {
+  position: relative; z-index: 1;
+  background: rgba(18,12,8,.66); color: #f8ecd0; border-radius: 10px; padding: 4px 12px; min-height: 0;
+  backdrop-filter: blur(4px); max-width: 100%; flex-direction: row !important; align-items: center !important; justify-self: auto !important;
+}
+body.mode-3d .app .board-area > .captured .captured-title,
+body.mode-3d .app .board-area > .captured .captured-none { color: #d9c7a8; }
+body.mode-3d .app .board-area > .player-bar { min-width: 240px; }
+body.mode-3d .app .panel {
+  position: fixed; z-index: 4; top: calc(var(--hud-head) + 10px); right: 12px; width: 320px;
+  max-height: calc(100vh - var(--hud-head) - 22px); overflow-y: auto;
+  background: rgba(255,250,241,.92); backdrop-filter: blur(6px); box-shadow: 0 8px 30px rgba(0,0,0,.35);
+}
+body.mode-3d .app.focus .focus-bar {
+  position: fixed; z-index: 5; top: 8px; left: 50%; transform: translateX(-50%); margin: 0; width: max-content; max-width: calc(100vw - 16px);
+  background: rgba(255,250,241,.92); border-radius: 12px; padding: 6px 8px; box-shadow: 0 6px 20px rgba(0,0,0,.3);
+}
+/* Nút 3D: cột dọc ở mép phải vùng bàn (máy tính), hàng ngang trên cùng (điện thoại). Chỉ hiện biểu tượng. */
+body.mode-3d .view-controls.on {
+  position: fixed; z-index: 6; margin: 0; padding: 0; left: auto; right: calc(var(--hud-r) + 10px); top: calc(var(--hud-t) + 52px);
+  flex-direction: column; align-items: stretch; flex-wrap: nowrap;
+}
+body.mode-3d .view-controls.on .view-toggle { order: -1; background: #ffd54a; color: #2b2118; border-color: #ffd54a; }
+body.mode-3d .view-controls .vc-label { display: none; }
+body.mode-3d .view-controls button { min-width: 44px; min-height: 40px; padding: 4px 8px; }
+body.mode-3d .modal-backdrop { z-index: 60; }
+
+/* Bàn bài 3D: ghế người khác thành dải trên cùng, phần của mình (khung ghế, nút) ở dưới. */
+body.mode-3d .felt-area { display: contents; }
+body.mode-3d .felt.is-3d { display: contents; color: #fff; }
+body.mode-3d .felt.is-3d .hud-top {
+  position: fixed; z-index: 3; top: var(--hud-head); left: 0; right: var(--hud-r); padding: 6px 10px;
+  display: flex; flex-wrap: nowrap; overflow-x: auto; justify-content: center; gap: 8px; pointer-events: none;
+}
+body.mode-3d .felt.is-3d .hud-top:empty { display: none; }
+body.mode-3d .felt.is-3d .hud-top > * { pointer-events: auto; }
+body.mode-3d .felt.is-3d .hud-top .seat {
+  min-width: 0; padding: 4px 10px; gap: 2px; background: rgba(12,20,15,.72); backdrop-filter: blur(4px); font-size: .9rem; flex: 0 0 auto;
+}
+body.mode-3d .felt.is-3d .hud-top .seat-foot:empty { display: none; }
+body.mode-3d .felt.is-3d .hud-top .seat-cards { display: none; }
+body.mode-3d .felt.is-3d .hud-bottom {
+  position: fixed; z-index: 3; bottom: 0; left: var(--hud-l); right: var(--hud-r); padding: 6px 10px 10px;
+  display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none;
+}
+body.mode-3d .felt.is-3d .hud-bottom > * { pointer-events: auto; max-width: min(720px, 100%); }
+body.mode-3d .felt.is-3d .hud-bottom .seat.me { background: rgba(12,20,15,.78); backdrop-filter: blur(4px); min-width: 0; padding: 4px 12px; flex-direction: row; flex-wrap: wrap; justify-content: center; }
+body.mode-3d .felt.is-3d .hud-bottom .seat.me .seat-head { width: auto; }
+body.mode-3d .felt.is-3d .hud-bottom .seat.me .seat-foot:empty { display: none; }
+body.mode-3d .felt.is-3d .hud-bottom .seat-bottom { display: flex; justify-content: center; }
+body.mode-3d .felt.is-3d .hud-bottom .action-bar,
+body.mode-3d .felt.is-3d .hud-bottom .summary { background: rgba(12,20,15,.8); backdrop-filter: blur(4px); }
+body.mode-3d .felt.is-3d .hud-bottom .actions.center .note { background: #fff4d6; padding: 4px 10px; border-radius: 8px; }
+body.mode-3d .cards-app .panel { top: calc(var(--hud-head) + 10px); }
+
+@media (max-width: 860px) {
+  body.mode-3d .app > header { padding: 6px 10px; gap: 4px 10px; }
+  body.mode-3d .app > header .subtitle { display: none; }
+  body.mode-3d .app .panel {
+    top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: 36vh; border-radius: 14px 14px 0 0; padding: 10px 12px; gap: 8px;
+  }
+  body.mode-3d .app:not(.home) .focus-bar { display: none; }
+  body.mode-3d .app.focus .focus-bar { display: flex; }
+  body.mode-3d .board3d { --pad-t: 96px; --pad-b: 46px; }
+  body.mode-3d .board3d.cards3d { --pad-t: 52px; --pad-b: 0px; }
+  body.mode-3d .app .board-area { padding-top: 54px; }
+  body.mode-3d .view-controls.on {
+    flex-direction: row; right: calc(var(--hud-r) + 8px); left: calc(var(--hud-l) + 8px); top: calc(var(--hud-t) + 6px); justify-content: center;
+  }
+  body.mode-3d .felt.is-3d .hud-top { justify-content: flex-start; }
+}
+/* Điện thoại, phòng bài online: bảng thành viên / chat nhường chỗ cho bàn (vẫn rời phòng được ở thanh trên). */
+@media (max-width: 860px) {
+  body.mode-3d .cards-app .panel { display: none; }
+}
+@media (max-width: 600px) {
+  body.mode-3d .app > header { flex-wrap: nowrap; white-space: nowrap; }
+  body.mode-3d .app > header h1 { display: none; }
+  body.mode-3d .app > header .actions button { padding: 4px 8px; font-size: .8rem; }
+  body.mode-3d .felt.is-3d .hud-top .seat { font-size: .8rem; padding: 3px 8px; }
+  body.mode-3d .felt.is-3d .hud-bottom { gap: 4px; padding: 4px 6px 6px; }
+  body.mode-3d .felt.is-3d .hud-bottom .action-bar { padding: 6px 8px; gap: 6px; }
+}

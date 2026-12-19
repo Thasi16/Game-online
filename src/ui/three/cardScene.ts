@@ -1,6 +1,7 @@
 /**
- * Bàn bài 3D: mặt nỉ xanh hình bầu dục có ô cho từng ghế, lá bài là tấm phẳng có hình,
- * chip là khối trụ xếp chồng. Chỉ vẽ; dữ liệu do lớp React tính sẵn thành `TableModel`.
+ * Bàn bài 3D nhìn như người ngồi tại bàn: camera thấp sau ghế của mình, bài của mình cầm trên tay
+ * (xoè trước mặt, luôn nằm cuối màn hình), bài người khác nằm úp trước mặt họ, chip là khối trụ
+ * xếp chồng. Chỉ vẽ và nhận thao tác; dữ liệu do lớp React tính sẵn thành `TableModel`.
  */
 import * as THREE from 'three';
 import { SUIT_SYMBOL, isRed, rankLabel } from '../../cards/cards';
@@ -32,6 +33,26 @@ export interface TableModel {
   centerKey: string;
   centerLabel: string;
   pot: number;
+  /** Bài trên tay mình bấm chọn / kéo ra bàn để đánh được không (sâm). */
+  hand: HandModel | null;
+}
+
+export interface HandModel {
+  /** Bấm vào lá để chọn / bỏ chọn. */
+  selectable: boolean;
+  /** Kéo lá lên bàn để đánh (đang đến lượt). */
+  playable: boolean;
+  selected: string[];
+}
+
+interface HandCard {
+  mesh: THREE.Group;
+  faceMesh: THREE.Mesh;
+  face: string;
+  /** Vị trí đích trong khung bài trên tay (toạ độ riêng của nhóm bài). */
+  to: THREE.Vector3;
+  rz: number;
+  leaving: boolean;
 }
 
 const RX = 6.4;
@@ -72,17 +93,57 @@ export class CardScene {
   private dyn = new THREE.Group(); // chip, nhãn, nút D: dựng lại mỗi lần cập nhật
   private chipGeo: THREE.CylinderGeometry;
   private chipMats = new Map<number, THREE.MeshStandardMaterial[]>();
-  private labelCache = new Map<string, { mat: THREE.MeshBasicMaterial; w: number }>();
+  private labelCache = new Map<string, { mat: THREE.SpriteMaterial; w: number }>();
   private feltSeats = -1;
   private feltMat: THREE.MeshStandardMaterial;
   private feltTex: THREE.CanvasTexture | null = null;
   private dealerMat: THREE.MeshStandardMaterial;
   private labelGeo = new THREE.PlaneGeometry(1, 1);
+  /** Bài trên tay: gắn vào camera nên luôn ở cuối màn hình như đang cầm. */
+  private hand = new THREE.Group();
+  private handCards = new Map<string, HandCard>();
+  private handModel: HandModel | null = null;
+  private handHands: string[][] = [];
+  private handNat = { w: CW, h: CH, minY: -CH / 2 };
+  private handDrag: string | null = null;
+  private handBodyMat: THREE.MeshBasicMaterial;
+  private handFaceMats = new Map<string, THREE.MeshBasicMaterial>();
+  private handFaceGeo: THREE.BufferGeometry;
+  private handBodyGeo: THREE.BufferGeometry;
+
+  /** Bấm một lá trên tay. */
+  onToggle: ((card: string) => void) | null = null;
+  /** Kéo lá (cùng các lá đang chọn) lên bàn để đánh. */
+  onPlay: ((cards: string[]) => void) | null = null;
 
   constructor(container: HTMLElement, quality: Quality) {
     const high = quality === 'high';
-    const t = (this.table = new Tabletop(container, { fitWidth: RX * 2 + 0.8, fitDepth: RZ * 2 * 0.98, fitHeight: 0.4, polar: 0.62, quality }));
-    t.target.set(0, 0, 0.3);
+    // Mép bàn (hình bầu dục) phải nằm trọn trong khung; góc nhìn rộng như mắt người ngồi.
+    // Phần mép gần mình được phép ra khỏi khung dưới (như khi ngồi sát bàn); hai bên và phía xa phải thấy hết.
+    const rimPts: THREE.Vector3[] = [];
+    for (let i = 0; i < 48; i++) {
+      const a = (i / 48) * Math.PI * 2;
+      const p = new THREE.Vector3(Math.cos(a) * (RX + 0.2), FELT_Y, Math.sin(a) * (RZ + 0.2));
+      if (p.z < RZ * 0.35) rimPts.push(p, p.clone().setY(1.2));
+    }
+    const t = (this.table = new Tabletop(container, {
+      fitWidth: RX * 2,
+      fitDepth: RZ * 2,
+      fitPoints: rimPts,
+      // Khung hẹp (điện thoại dọc): nhìn cao hơn để bàn dùng hết chiều dọc thay vì bị bó theo chiều ngang.
+      polar: (a) => (a < 1.25 ? 0.72 : 1.1),
+      polarMax: 1.22,
+      fov: (a) => (a < 0.8 ? 64 : a < 1.2 ? 56 : 48),
+      views: [
+        { name: 'Ngồi tại bàn', polar: 1.1 },
+        { name: 'Nghiêng', polar: 0.62 },
+        { name: 'Từ trên', polar: 0.1 },
+      ],
+      backdrop: true,
+      table: false,
+      quality,
+    }));
+    t.target.set(0, 0, -0.2);
     t.track(this.labelGeo);
 
     // Mép bàn bọc da nâu (mức cao: vân da thật của Poly Haven), mặt nỉ xanh.
@@ -121,7 +182,181 @@ export class CardScene {
     this.chipGeo = t.track(new THREE.CylinderGeometry(CHIP_R, CHIP_R, CHIP_H, 18));
     this.dealerMat = t.track(new THREE.MeshStandardMaterial({ map: t.track(texture(dealerCanvas())), roughness: 0.4 }));
     t.scene.add(this.dyn);
+
+    // Bài trên tay: vật liệu không chịu ánh đèn để mặt bài luôn rõ như cầm trước mắt.
+    this.handBodyGeo = this.cardBody;
+    this.handFaceGeo = this.cardFace;
+    this.handBodyMat = t.track(new THREE.MeshBasicMaterial({ color: 0xe9e2d2, toneMapped: false }));
+    t.camera.add(this.hand);
+    t.onLayout = () => this.placeHand();
+    t.onTap = (ray) => {
+      const key = this.pickHand(ray);
+      if (key && this.handModel?.selectable) this.onToggle?.(key);
+    };
+    t.onHover = (ray) => (this.handModel?.selectable && this.pickHand(ray) ? 'grab' : '');
+    t.onGrab = (ray) => {
+      if (!this.handModel?.selectable) return false;
+      const key = this.pickHand(ray);
+      if (!key) return false;
+      this.handDrag = key;
+      return true;
+    };
+    t.onDragMove = (ray) => {
+      const c = this.handDrag ? this.handCards.get(this.handDrag) : null;
+      if (!c) return;
+      // Lá đi theo con trỏ trên mặt phẳng của khung bài trên tay, nhích ra trước các lá khác.
+      this.hand.updateMatrixWorld();
+      const r = ray.ray.clone().applyMatrix4(this.hand.matrixWorld.clone().invert());
+      const pt = r.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -0.4), new THREE.Vector3());
+      if (!pt) return;
+      c.mesh.position.copy(pt);
+      c.mesh.rotation.z = 0;
+      const up = this.canDrop(c);
+      c.mesh.scale.setScalar(up ? 0.85 : 1);
+      t.invalidate();
+    };
+    t.onDragEnd = (ray) => {
+      const key = this.handDrag;
+      this.handDrag = null;
+      const c = key ? this.handCards.get(key) : null;
+      if (!c) return;
+      c.mesh.scale.setScalar(1);
+      if (ray && this.canDrop(c)) {
+        const cards = new Set(this.handModel!.selected);
+        cards.add(c.face);
+        this.onPlay?.([...cards]);
+      }
+      t.animate(this.handStep);
+    };
   }
+
+  /** Lá đang kéo đã lên quá khỏi bài trên tay (vào vùng giữa bàn) và đang đến lượt đánh. */
+  private canDrop(c: HandCard) {
+    return !!this.handModel?.playable && c.mesh.position.y > CH * 1.25;
+  }
+
+  private pickHand(ray: THREE.Raycaster): string | null {
+    const hit = ray.intersectObjects(this.hand.children, true)[0];
+    let o: THREE.Object3D | null = hit?.object ?? null;
+    while (o && o.parent !== this.hand) o = o.parent;
+    if (!o) return null;
+    for (const [k, c] of this.handCards) if (c.mesh === o && !c.leaving) return k;
+    return null;
+  }
+
+  private handFaceMat(face: string): THREE.MeshBasicMaterial {
+    let m = this.handFaceMats.get(face);
+    if (!m) {
+      m = this.table.track(new THREE.MeshBasicMaterial({ map: this.table.track(texture(cardCanvas(face))), toneMapped: false, color: 0xf4f4f4 }));
+      this.handFaceMats.set(face, m);
+    }
+    return m;
+  }
+
+  /** Đặt khung bài trên tay ở mép dưới vùng trống của màn hình, cỡ theo màn hình. */
+  private placeHand() {
+    const cam = this.table.camera;
+    const n = this.table.safeNdc();
+    const D = 4;
+    const toCam = (x: number, y: number) => {
+      const v = new THREE.Vector3(x, y, 0.5).applyMatrix4(cam.projectionMatrixInverse);
+      return v.multiplyScalar(-D / v.z);
+    };
+    const cx = (n.left + n.right) / 2;
+    const b = toCam(cx, n.bottom);
+    const tp = toCam(cx, n.top);
+    const ww = toCam(n.right, n.bottom).x - toCam(n.left, n.bottom).x;
+    const hh = tp.y - b.y;
+    const { w, h } = this.handNat;
+    const sc = Math.min((hh * 0.32) / h, (ww * 0.94) / w);
+    this.hand.scale.setScalar(sc);
+    // Đáy quạt bài nằm sát mép dưới vùng trống (không chui xuống dưới khung nút).
+    this.hand.position.set(b.x, b.y - this.handNat.minY * sc + hh * 0.01, -D);
+    // Ngả nhẹ ra sau như đang cầm.
+    this.hand.rotation.x = -0.12;
+    this.hand.updateMatrixWorld();
+  }
+
+  /** Xếp bài trên tay thành hình quạt; nhiều tay (blackjack tách bài) đặt cạnh nhau. */
+  private layoutHand() {
+    const hands = this.handHands;
+    const sel = new Set(this.handModel?.selected ?? []);
+    const R = 5.2;
+    const gap = 0.45;
+    const steps = hands.map((h) => (h.length <= 3 ? CW * 0.92 : Math.min(CW * 0.62, 4.6 / Math.max(1, h.length - 1))));
+    const widths = hands.map((h, i) => CW + steps[i] * Math.max(0, h.length - 1));
+    const total = widths.reduce((a, x) => a + x, 0) + gap * Math.max(0, hands.length - 1);
+    // Độ cao quạt: lá ngoài cùng thấp hơn và nghiêng; chừa thêm chỗ cho lá đang chọn nhô lên.
+    let minY = -CH / 2;
+    hands.forEach((h, hi) => {
+      const a = (((h.length - 1) / 2) * steps[hi]) / R;
+      minY = Math.min(minY, R * (Math.cos(a) - 1) - (CH / 2) * Math.cos(a) - (CW / 2) * Math.sin(a));
+    });
+    this.handNat = { w: Math.max(total, CW * 3), h: CH / 2 + CH * 0.28 - minY, minY };
+    let off = -total / 2;
+    const keep = new Set<string>();
+    hands.forEach((h, hi) => {
+      const cx = off + widths[hi] / 2;
+      h.forEach((face, i) => {
+        const a = ((i - (h.length - 1) / 2) * steps[hi]) / R;
+        const to = new THREE.Vector3(cx + R * Math.sin(a), R * (Math.cos(a) - 1), i * 0.012);
+        if (sel.has(face)) to.add(new THREE.Vector3(Math.sin(a), Math.cos(a), 0).multiplyScalar(CH * 0.28));
+        const key = face;
+        keep.add(key);
+        let c = this.handCards.get(key);
+        if (!c) {
+          const mesh = new THREE.Group();
+          const inner = new THREE.Group();
+          inner.rotation.x = Math.PI / 2; // lá nằm ngửa → dựng đứng, mặt quay về người xem
+          const body = new THREE.Mesh(this.handBodyGeo, this.handBodyMat);
+          const faceMesh = new THREE.Mesh(this.handFaceGeo, this.handFaceMat(face));
+          inner.add(body, faceMesh);
+          mesh.add(inner);
+          mesh.position.set(to.x, to.y - CH * 1.6, to.z);
+          this.hand.add(mesh);
+          c = { mesh, faceMesh, face, to, rz: -a, leaving: false };
+          this.handCards.set(key, c);
+        }
+        c.to.copy(to);
+        c.rz = -a;
+        c.leaving = false;
+      });
+      off += widths[hi] + gap;
+    });
+    for (const [k, c] of this.handCards) {
+      if (keep.has(k)) continue;
+      c.leaving = true;
+      c.to.set(c.mesh.position.x, c.mesh.position.y + CH * 1.2, 0.2);
+    }
+    this.placeHand();
+    this.table.animate(this.handStep);
+  }
+
+  private handStep = (): boolean => {
+    let busy = false;
+    for (const [k, c] of this.handCards) {
+      if (k === this.handDrag) continue;
+      const p = c.mesh.position;
+      const d = p.distanceTo(c.to) + Math.abs(c.mesh.rotation.z - c.rz);
+      if (d > 0.002) {
+        p.lerp(c.to, 0.25);
+        c.mesh.rotation.z += (c.rz - c.mesh.rotation.z) * 0.25;
+        busy = true;
+      } else {
+        p.copy(c.to);
+        c.mesh.rotation.z = c.rz;
+      }
+      if (c.leaving) {
+        const s = c.mesh.scale.x * 0.86;
+        c.mesh.scale.setScalar(s);
+        if (s < 0.05) {
+          this.hand.remove(c.mesh);
+          this.handCards.delete(k);
+        } else busy = true;
+      }
+    }
+    return busy;
+  };
 
   /** Vị trí ghế thứ k (k = 0 là mình, ở gần người xem), tính theo góc quanh bàn. */
   private seatAngle(k: number, n: number) {
@@ -153,13 +388,14 @@ export class CardScene {
     return m;
   }
 
-  private label(text: string, color: string, bg: string): { mat: THREE.MeshBasicMaterial; w: number } {
+  /** Nhãn chữ đứng (luôn quay về người xem), nổi trên mọi thứ để không bị che. */
+  private label(text: string, color: string, bg: string): { mat: THREE.SpriteMaterial; w: number } {
     const key = `${text}|${color}|${bg}`;
     let l = this.labelCache.get(key);
     if (!l) {
       const c = labelCanvas(text, color, bg);
-      // Nhãn luôn nổi trên lá bài để không bị che.
-      const mat = this.table.track(new THREE.MeshBasicMaterial({ map: this.table.track(texture(c)), transparent: true, depthWrite: false, depthTest: false }));
+      // Cỡ cố định trên màn hình (không to lên khi ghế ở gần camera).
+      const mat = this.table.track(new THREE.SpriteMaterial({ map: this.table.track(texture(c)), transparent: true, depthWrite: false, depthTest: false, toneMapped: false, sizeAttenuation: false }));
       l = { mat, w: c.width / c.height };
       this.labelCache.set(key, l);
     }
@@ -229,6 +465,7 @@ export class CardScene {
 
   update(m: TableModel) {
     const t = this.table;
+    this.handModel = m.seats.some((s) => s.me) ? (m.hand ?? { selectable: false, playable: false, selected: [] }) : null;
     const n = m.seats.length;
     this.drawFelt(n);
     const now = performance.now();
@@ -271,24 +508,30 @@ export class CardScene {
       const across = new THREE.Vector3(Math.sin(a), 0, -Math.cos(a)); // từ trái sang phải của người ngồi
       const zone = this.seatPoint(k, n, 0.72);
 
-      // Nhãn tên + tiền, phía ngoài ô.
-      const text = s.empty ? 'Ghế trống' : `${s.name}${s.chips !== null ? ` · ${s.chips}` : ''}`;
-      const lb = this.label(text, s.turn ? '#2b2118' : '#fff4d6', s.turn ? '#ffd54a' : 'rgba(0,0,0,.45)');
-      const lm = new THREE.Mesh(this.labelGeo, lb.mat);
-      lm.rotation.x = -Math.PI / 2;
-      const lh = 0.46;
-      lm.scale.set(lh * lb.w, lh, 1);
-      lm.position.copy(this.seatPoint(k, n, 0.97)).add(new THREE.Vector3(0, 0.004, 0));
-      lm.renderOrder = 3;
-      this.dyn.add(lm);
-      if (s.note) {
-        const nb = this.label(s.note, '#ffe08a', 'rgba(0,0,0,.35)');
-        const nm = new THREE.Mesh(this.labelGeo, nb.mat);
-        nm.rotation.copy(lm.rotation);
-        nm.scale.set(0.34 * nb.w, 0.34, 1);
-        nm.position.copy(lm.position).add(new THREE.Vector3(0, 0, 0.42)); // dòng thứ hai, ngay dưới tên
-        nm.renderOrder = 3;
-        this.dyn.add(nm);
+      // Nhãn tên + tiền đứng phía sau ô của ghế (ghế của mình không cần: đã có khung ở dưới màn hình).
+      const holding = s.me && !!this.handModel;
+      if (!s.me && !(s.empty && m.center.length + m.pot > 0)) {
+        const text = s.empty ? 'Ghế trống' : `${s.name}${s.chips !== null ? ` · ${s.chips}` : ''}`;
+        const lb = this.label(text, s.turn ? '#2b2118' : '#fff4d6', s.turn ? '#ffd54a' : 'rgba(0,0,0,.55)');
+        const lm = new THREE.Sprite(lb.mat);
+        const lh = 0.05;
+        lm.scale.set(lh * lb.w, lh, 1);
+        lm.position.copy(this.seatPoint(k, n, 0.92)).add(new THREE.Vector3(0, 0.9, 0));
+        lm.renderOrder = 3;
+        this.dyn.add(lm);
+        if (s.note) {
+          const nb = this.label(s.note, '#ffe08a', 'rgba(0,0,0,.45)');
+          const nm = new THREE.Sprite(nb.mat);
+          nm.scale.set(0.038 * nb.w, 0.038, 1);
+          nm.center.set(0.5, 1.6); // dòng thứ hai, ngay dưới tên
+          nm.position.copy(lm.position);
+          nm.renderOrder = 3;
+          this.dyn.add(nm);
+        }
+      }
+      if (holding) {
+        // Bài của mình: cầm trên tay (vẽ ở khung bài gắn với camera), không nằm trên bàn.
+        this.handHands = s.hands.map((h) => h.filter((f): f is string => f !== null));
       }
 
       // Bài: các tay xếp cạnh nhau. Ít lá thì đặt rời nhau cho dễ đọc; nhiều lá thì xoè chồng
@@ -303,7 +546,7 @@ export class CardScene {
       const widths = hands.map((h) => CW + step * Math.max(0, h.length - 1));
       const total = widths.reduce((x, w) => x + w, 0) + gapHands * Math.max(0, hands.length - 1);
       let off = -total / 2;
-      hands.forEach((h, hi) => {
+      if (!holding) hands.forEach((h, hi) => {
         h.forEach((face, ci) => {
           const pos = zone
             .clone()
@@ -334,17 +577,17 @@ export class CardScene {
       const pos = new THREE.Vector3((i - (cn - 1) / 2) * gap, FELT_Y + 0.006 + i * 0.004, -0.15);
       placeCard(`c:${m.centerKey}:${i}`, face, pos, 0, from);
     });
-    if (m.pot > 0) this.chipStack(m.pot, new THREE.Vector3(0, FELT_Y, 1.0));
+    if (m.pot > 0) this.chipStack(m.pot, new THREE.Vector3(0, FELT_Y, 0.95));
     if (m.centerLabel) {
-      const lb = this.label(m.centerLabel, '#fff4d6', 'rgba(0,0,0,.4)');
-      const lm = new THREE.Mesh(this.labelGeo, lb.mat);
-      lm.rotation.x = -Math.PI / 2;
-      lm.scale.set(0.32 * lb.w, 0.32, 1);
-      lm.position.set(0, FELT_Y + 0.004, cn ? 0.75 : 0);
-      if (m.pot > 0) lm.position.z = 1.55;
+      const lb = this.label(m.centerLabel, '#fff4d6', 'rgba(0,0,0,.5)');
+      const lm = new THREE.Sprite(lb.mat);
+      lm.scale.set(0.04 * lb.w, 0.04, 1);
+      lm.position.set(0, FELT_Y + (cn ? 1.0 : 0.4), -0.9);
       lm.renderOrder = 3;
       this.dyn.add(lm);
     }
+    if (!this.handModel || !m.seats.some((s) => s.me)) this.handHands = [];
+    this.layoutHand();
 
     // Lá không còn: bay về giữa rồi biến mất.
     for (const [key, o] of this.cards) {
