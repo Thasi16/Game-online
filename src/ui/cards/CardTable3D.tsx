@@ -3,14 +3,14 @@ import { BjState, handValue, isBlackjack } from '../../cards/blackjack';
 import { PkState } from '../../cards/poker';
 import { COMBO_NAME, SamState, sortSam } from '../../cards/sam';
 import { CARD_GAMES, CardTable, inHand, seatOf } from '../../cards/table';
-import { CardScene, HandModel, SeatModel, TableModel } from '../three/cardScene';
+import { CardScene, SeatModel, TableModel } from '../three/cardScene';
 import { useQuality } from '../view3d';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyPlayer = { id: string; name: string; chips: number; [k: string]: any };
 
 /** Chuyển trạng thái bàn thành những gì cần vẽ, chỉ lộ đúng những lá người xem được phép thấy. */
-export function tableModel(table: CardTable, me: string, hand3d: HandModel | null = null): TableModel {
+export function tableModel(table: CardTable, me: string): TableModel {
   const hand = table.hand;
   const playing = inHand(table);
   const n = table.seats.length;
@@ -66,7 +66,9 @@ export function tableModel(table: CardTable, me: string, hand3d: HandModel | nul
       const cards = p.hand as string[];
       if (st.phase === 'done' || mine) m.hands = [sortSam(cards)];
       else m.hands = [cards.slice(0, 10).map(() => null)];
-      m.note = cards.length === 1 && st.phase === 'play' ? 'Báo 1!' : st.declarer === idx ? 'Báo sâm' : (p.last ?? '');
+      // Người khác: luôn ghi còn mấy lá (chồng bài úp nhìn thì giống nhau).
+      const status = cards.length === 1 && st.phase === 'play' ? 'Báo 1!' : st.declarer === idx ? 'Báo sâm' : (p.last ?? '');
+      m.note = mine || st.phase === 'done' ? status : [`Còn ${cards.length} lá`, status].filter(Boolean).join(' · ');
     }
     return m;
   });
@@ -80,6 +82,9 @@ export function tableModel(table: CardTable, me: string, hand3d: HandModel | nul
     const st = hand as PkState;
     center = st.board;
     pot = playing ? st.players.reduce((a, p) => a + p.total - p.bet, 0) : 0;
+    // Tổng tiền trong pot (gồm cả tiền cược vòng này), cập nhật mỗi lượt.
+    const total = st.players.reduce((a, p) => a + p.total, 0);
+    if (total > 0) centerLabel = `Pot: ${total}`;
   } else if (hand && table.kind === 'blackjack') {
     const st = hand as BjState;
     if (st.phase !== 'bet') {
@@ -97,40 +102,27 @@ export function tableModel(table: CardTable, me: string, hand3d: HandModel | nul
     } else if (st.phase === 'declare') centerLabel = 'Ai muốn báo sâm?';
   }
   if (!hand) centerLabel = 'Chưa chia bài';
-  return { seats, center, centerFrom, centerKey, centerLabel, pot, hand: hand3d };
+  return { seats, center, centerFrom, centerKey, centerLabel, pot };
 }
 
-/** Thao tác với bài trên tay trong 3D (sâm: bấm chọn lá, kéo lá lên bàn để đánh). */
-export interface Hand3D extends HandModel {
-  onToggle: (card: string) => void;
-  onPlay: (cards: string[]) => void;
-}
-
-/** Bàn bài 3D: phần vẽ; các nút, giờ, tên vẫn nằm ở giao diện thường, nổi phía trên cảnh. */
-export default function CardTable3D({ table, me, hand }: { table: CardTable; me: string; hand?: Hand3D | null }) {
+/** Bàn bài 3D: phần vẽ; bài trên tay, các nút, giờ, tên nằm ở lớp giao diện nổi phía trên cảnh. */
+export default function CardTable3D({ table, me }: { table: CardTable; me: string }) {
   const [quality] = useQuality();
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<CardScene | null>(null);
-  const latest = useRef({ table, me, hand });
-  latest.current = { table, me, hand };
-  const model = () => {
-    const h = latest.current.hand;
-    return tableModel(latest.current.table, latest.current.me, h ? { selectable: h.selectable, playable: h.playable, selected: h.selected } : null);
-  };
+  const latest = useRef({ table, me });
+  latest.current = { table, me };
   useEffect(() => {
     const s = new CardScene(host.current!, quality);
-    s.onToggle = (c) => latest.current.hand?.onToggle(c);
-    s.onPlay = (cs) => latest.current.hand?.onPlay(cs);
     scene.current = s;
-    s.update(model());
+    s.update(tableModel(latest.current.table, latest.current.me));
     return () => {
       s.dispose();
       scene.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quality]);
   useEffect(() => {
-    scene.current?.update(model());
+    scene.current?.update(tableModel(table, me));
   });
   return <div ref={host} className="board3d cards3d" role="img" aria-label="Bàn bài 3D" />;
 }

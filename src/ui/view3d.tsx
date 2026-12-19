@@ -88,6 +88,8 @@ function useActiveTable(): TableControls | null {
   useEffect(() => {
     const l = () => bump((n) => n + 1);
     activeTable.listeners.add(l);
+    // Bàn 3D có thể đã dựng xong trước khi nút đăng ký nghe: đọc lại ngay.
+    l();
     return () => {
       activeTable.listeners.delete(l);
     };
