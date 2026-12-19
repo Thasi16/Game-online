@@ -3,14 +3,14 @@ import { BjState, handValue, isBlackjack } from '../../cards/blackjack';
 import { PkState } from '../../cards/poker';
 import { COMBO_NAME, SamState, sortSam } from '../../cards/sam';
 import { CARD_GAMES, CardTable, inHand, seatOf } from '../../cards/table';
-import { CardScene, SeatModel, TableModel } from '../three/cardScene';
+import { CardScene, HandModel, SeatModel, TableModel } from '../three/cardScene';
 import { useQuality } from '../view3d';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyPlayer = { id: string; name: string; chips: number; [k: string]: any };
 
 /** Chuyển trạng thái bàn thành những gì cần vẽ, chỉ lộ đúng những lá người xem được phép thấy. */
-export function tableModel(table: CardTable, me: string): TableModel {
+export function tableModel(table: CardTable, me: string, hand3d: HandModel | null = null): TableModel {
   const hand = table.hand;
   const playing = inHand(table);
   const n = table.seats.length;
@@ -97,27 +97,40 @@ export function tableModel(table: CardTable, me: string): TableModel {
     } else if (st.phase === 'declare') centerLabel = 'Ai muốn báo sâm?';
   }
   if (!hand) centerLabel = 'Chưa chia bài';
-  return { seats, center, centerFrom, centerKey, centerLabel, pot };
+  return { seats, center, centerFrom, centerKey, centerLabel, pot, hand: hand3d };
 }
 
-/** Bàn bài 3D: phần vẽ; các nút, giờ, tên vẫn nằm ở giao diện thường bên ngoài. */
-export default function CardTable3D({ table, me }: { table: CardTable; me: string }) {
+/** Thao tác với bài trên tay trong 3D (sâm: bấm chọn lá, kéo lá lên bàn để đánh). */
+export interface Hand3D extends HandModel {
+  onToggle: (card: string) => void;
+  onPlay: (cards: string[]) => void;
+}
+
+/** Bàn bài 3D: phần vẽ; các nút, giờ, tên vẫn nằm ở giao diện thường, nổi phía trên cảnh. */
+export default function CardTable3D({ table, me, hand }: { table: CardTable; me: string; hand?: Hand3D | null }) {
   const [quality] = useQuality();
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<CardScene | null>(null);
-  const latest = useRef({ table, me });
-  latest.current = { table, me };
+  const latest = useRef({ table, me, hand });
+  latest.current = { table, me, hand };
+  const model = () => {
+    const h = latest.current.hand;
+    return tableModel(latest.current.table, latest.current.me, h ? { selectable: h.selectable, playable: h.playable, selected: h.selected } : null);
+  };
   useEffect(() => {
     const s = new CardScene(host.current!, quality);
+    s.onToggle = (c) => latest.current.hand?.onToggle(c);
+    s.onPlay = (cs) => latest.current.hand?.onPlay(cs);
     scene.current = s;
-    s.update(tableModel(latest.current.table, latest.current.me));
+    s.update(model());
     return () => {
       s.dispose();
       scene.current = null;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quality]);
   useEffect(() => {
-    scene.current?.update(tableModel(table, me));
+    scene.current?.update(model());
   });
   return <div ref={host} className="board3d cards3d" role="img" aria-label="Bàn bài 3D" />;
 }

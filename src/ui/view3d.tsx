@@ -95,17 +95,115 @@ function useActiveTable(): TableControls | null {
   return activeTable.current;
 }
 
-/** Nút chuyển 2D/3D; ở chế độ 3D thêm nút góc nhìn, phóng to/thu nhỏ, mức đồ họa. */
+/**
+ * Chế độ 3D chiếm toàn màn hình: cảnh 3D nằm dưới cùng, phủ kín cửa sổ; tiêu đề, bảng bên,
+ * khung ghế, nút bấm nổi lên trên như lớp giao diện trong game (HUD).
+ * `hud` là khoảng các lớp đó che ở mỗi mép (px), để camera đặt bàn vào phần còn trống.
+ */
+export const hud: { t: number; r: number; b: number; l: number; listeners: Set<() => void> } = { t: 0, r: 0, b: 0, l: 0, listeners: new Set() };
+
+/** Các lớp giao diện được tính là che cảnh (để bàn không nằm dưới chúng). */
+const HUD_SEL = '.app > header, .app .panel, .app .focus-bar, .hud-top, .hud-bottom';
+
+function measureHud() {
+  const W = innerWidth;
+  const H = innerHeight;
+  let t = 0;
+  let r = 0;
+  let b = 0;
+  let l = 0;
+  let head = 0;
+  document.querySelectorAll(HUD_SEL).forEach((el) => {
+    const x = el.getBoundingClientRect();
+    if (x.width < 2 || x.height < 2 || x.bottom <= 0 || x.top >= H || x.right <= 0 || x.left >= W) return;
+    if (el.tagName === 'HEADER') head = Math.max(head, x.bottom);
+    // Bảng bên là khung đứng ở mép phải, trừ khi trải ngang cả màn hình (điện thoại: nằm dưới đáy).
+    // Các lớp còn lại là thanh ngang: che mép trên hoặc dưới tuỳ chỗ nằm.
+    if (el.classList.contains('panel') && x.width < W * 0.8) {
+      if (x.left + x.width / 2 > W / 2) r = Math.max(r, W - x.left);
+      else l = Math.max(l, x.right);
+    } else if (x.top + x.height / 2 < H / 2) t = Math.max(t, x.bottom);
+    else b = Math.max(b, H - x.top);
+  });
+  const st = document.documentElement.style;
+  st.setProperty('--hud-head', `${Math.round(head)}px`);
+  st.setProperty('--hud-t', `${Math.round(t)}px`);
+  st.setProperty('--hud-r', `${Math.round(r)}px`);
+  st.setProperty('--hud-b', `${Math.round(b)}px`);
+  st.setProperty('--hud-l', `${Math.round(l)}px`);
+  const n = { t: Math.round(t), r: Math.round(r), b: Math.round(b), l: Math.round(l) };
+  if (n.t !== hud.t || n.r !== hud.r || n.b !== hud.b || n.l !== hud.l) {
+    Object.assign(hud, n);
+    for (const f of hud.listeners) f();
+  }
+}
+
+/** Bật bố cục toàn màn hình khi đang xem 3D: thêm lớp cho body và đo lại các lớp HUD khi chúng đổi cỡ. */
+export function useImmersive(on: boolean) {
+  useEffect(() => {
+    if (!on) return;
+    const body = document.body;
+    body.classList.add('mode-3d');
+    scrollTo(0, 0);
+    let raf = 0;
+    const schedule = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(measureHud);
+    };
+    const ro = new ResizeObserver(schedule);
+    const watch = () => {
+      ro.disconnect();
+      document.querySelectorAll(HUD_SEL).forEach((el) => ro.observe(el));
+      schedule();
+    };
+    // Lớp HUD có thể xuất hiện / biến mất (thanh nút đến lượt, chế độ tập trung) nên theo dõi cây DOM.
+    const mo = new MutationObserver(watch);
+    mo.observe(document.querySelector('.app') ?? body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+    addEventListener('resize', schedule);
+    watch();
+    return () => {
+      body.classList.remove('mode-3d');
+      ro.disconnect();
+      mo.disconnect();
+      removeEventListener('resize', schedule);
+      cancelAnimationFrame(raf);
+      Object.assign(hud, { t: 0, r: 0, b: 0, l: 0 });
+    };
+  }, [on]);
+}
+
+function useFullscreen(): [boolean, () => void] | null {
+  const [fs, setFs] = useState(() => !!document.fullscreenElement);
+  useEffect(() => {
+    const h = () => setFs(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', h);
+    return () => document.removeEventListener('fullscreenchange', h);
+  }, []);
+  if (!document.fullscreenEnabled) return null;
+  return [
+    fs,
+    () => {
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      else document.documentElement.requestFullscreen().catch(() => {});
+    },
+  ];
+}
+
+/** Nút chuyển 2D/3D; ở chế độ 3D thêm nút góc nhìn, phóng to/thu nhỏ, mức đồ họa, toàn màn hình. */
 export function ViewToggle({ is3D, onChange }: { is3D: boolean; onChange: (v: boolean) => void }) {
   const [quality, setQuality] = useQuality();
   const t = useActiveTable();
+  const fs = useFullscreen();
   if (!is3D && !webglAvailable()) return null;
   return (
     <div className={`view-controls${is3D ? ' on' : ''}`}>
       <button
         type="button"
         className="view-toggle"
-        onClick={() => onChange(!is3D)}
+        onClick={() => {
+          if (is3D && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+          onChange(!is3D);
+        }}
         title={is3D ? 'Chuyển về bàn 2D' : 'Xem bàn 3D'}
         aria-label={is3D ? 'Chuyển về bàn 2D' : 'Chuyển sang bàn 3D'}
       >
@@ -113,7 +211,7 @@ export function ViewToggle({ is3D, onChange }: { is3D: boolean; onChange: (v: bo
       </button>
       {is3D && t && (
         <>
-          <button type="button" onClick={() => t.nextView()} title="Đổi góc nhìn chọn sẵn">
+          <button type="button" onClick={() => t.nextView()} title={`Góc nhìn: ${t.views[t.view]?.name ?? ''} (bấm để đổi)`} aria-label={`Góc nhìn ${t.views[t.view]?.name ?? ''}, bấm để đổi`}>
             👁 <span className="vc-label">{t.views[t.view]?.name ?? 'Góc nhìn'}</span>
           </button>
           <button type="button" onClick={() => t.zoomBy(0.8)} aria-label="Phóng to" title="Phóng to (hoặc lăn chuột, chụm hai ngón)">
@@ -128,10 +226,16 @@ export function ViewToggle({ is3D, onChange }: { is3D: boolean; onChange: (v: bo
           <button
             type="button"
             onClick={() => setQuality(quality === 'high' ? 'low' : 'high')}
-            title="Mức thấp nhẹ hơn cho máy yếu"
+            title={`Đồ họa: ${quality === 'high' ? 'Cao' : 'Thấp'} (mức thấp nhẹ hơn cho máy yếu)`}
+            aria-label={`Đồ họa ${quality === 'high' ? 'cao' : 'thấp'}, bấm để đổi`}
           >
             ⚙ <span className="vc-label">Đồ họa: </span>{quality === 'high' ? 'Cao' : 'Thấp'}
           </button>
+          {fs && (
+            <button type="button" onClick={fs[1]} aria-label={fs[0] ? 'Thoát toàn màn hình' : 'Toàn màn hình'} title={fs[0] ? 'Thoát toàn màn hình (Esc)' : 'Toàn màn hình (ẩn thanh trình duyệt)'}>
+              {fs[0] ? '🗗' : '⛶'}
+            </button>
+          )}
         </>
       )}
     </div>

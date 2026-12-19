@@ -85,8 +85,15 @@ export class PieceScene<P> {
   private disposed = false;
   private selectedId: number | null = null;
   private plane: THREE.Plane;
+  /** Quân đang bị kéo bằng chuột / ngón tay. */
+  private drag: { id: number; from: Cell; hover: Cell | null } | null = null;
+  private hoverMark: THREE.Mesh;
 
   onSquare: ((sq: Cell) => void) | null = null;
+  /** Bắt đầu kéo một quân (chọn quân đó để hiện nước đi). */
+  onSelect: ((sq: Cell) => void) | null = null;
+  /** Thả quân đang kéo xuống ô khác. */
+  onDrop: ((from: Cell, to: Cell) => void) | null = null;
 
   constructor(
     container: HTMLElement,
@@ -136,6 +143,57 @@ export class PieceScene<P> {
         if (this.view) this.update(this.view);
       });
     t.scene.add(this.marks);
+    // Ô đang rê quân tới khi kéo thả.
+    this.hoverMark = new THREE.Mesh(this.res.square, basic(0xffffff, 0.28));
+    this.hoverMark.rotation.x = -Math.PI / 2;
+    this.hoverMark.renderOrder = 2;
+    this.hoverMark.visible = false;
+    t.scene.add(this.hoverMark);
+
+    // Kéo thả: nhấn vào quân của bên đang đi thì kéo quân đó (như bản 2D); nhấn chỗ khác thì xoay camera.
+    t.onGrab = (ray) => {
+      const v = this.view;
+      if (!v?.interactive || !v.canDrag) return false;
+      const hit = this.pickPiece(ray);
+      if (!hit || !v.canDrag({ r: hit.o.r, c: hit.o.c })) return false;
+      this.drag = { id: hit.id, from: { r: hit.o.r, c: hit.o.c }, hover: null };
+      return true;
+    };
+    t.onDragMove = (ray, _e, first) => {
+      const d = this.drag;
+      const o = d && this.pieces.get(d.id);
+      if (!d || !o) return;
+      if (first) this.onSelect?.(d.from);
+      const y = this.cfg.top + this.cfg.lift + 0.35;
+      const pt = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -y), new THREE.Vector3());
+      if (!pt) return;
+      const hx = (this.cfg.cols - 1) / 2 + 0.6;
+      const hz = (this.cfg.rows - 1) / 2 + 0.6;
+      o.flight = null;
+      o.obj.position.set(THREE.MathUtils.clamp(pt.x, -hx, hx), y, THREE.MathUtils.clamp(pt.z, -hz, hz));
+      // Ô sẽ thả: ô nằm ngay dưới quân.
+      const sq = this.cellAt(o.obj.position.x, o.obj.position.z);
+      d.hover = sq;
+      this.hoverMark.visible = !!sq;
+      if (sq) this.hoverMark.position.set(this.x(sq.c), this.cfg.top + 0.004, this.z(sq.r));
+      t.invalidate();
+    };
+    t.onDragEnd = () => {
+      const d = this.drag;
+      if (!d) return;
+      this.drag = null;
+      this.hoverMark.visible = false;
+      const o = this.pieces.get(d.id);
+      // Quân bay về chỗ cũ; nếu nước đi hợp lệ, lần cập nhật sau sẽ cho nó bay tiếp tới ô mới.
+      if (o) {
+        const p = o.obj.position;
+        o.flight = { fx: p.x, fz: p.z, fy: p.y, tx: this.x(o.c), tz: this.z(o.r), t0: performance.now() - MOVE_MS * 0.5 };
+      }
+      t.animate(this.step);
+      t.invalidate();
+      const to = d.hover;
+      if (to && (to.r !== d.from.r || to.c !== d.from.c)) this.onDrop?.(d.from, to);
+    };
 
     t.onTap = (ray) => {
       const sq = this.pick(ray);
@@ -146,33 +204,49 @@ export class PieceScene<P> {
       if (!v?.interactive) return '';
       const sq = this.pick(ray);
       if (!sq) return '';
-      return v.canDrag?.(sq) || v.targets.some((x) => x.r === sq.r && x.c === sq.c) ? 'pointer' : '';
+      if (v.canDrag?.(sq) && this.pickPiece(ray)) return 'grab';
+      return v.targets.some((x) => x.r === sq.r && x.c === sq.c) ? 'pointer' : '';
     };
   }
 
   private x = (c: number) => c - (this.cfg.cols - 1) / 2;
   private z = (r: number) => r - (this.cfg.rows - 1) / 2;
 
-  private pick(ray: THREE.Raycaster): Cell | null {
-    const roots = [...this.pieces.values()];
+  /** Quân nằm dưới tia (nếu có). */
+  private pickPiece(ray: THREE.Raycaster): { id: number; o: PieceObj<P> } | null {
+    const entries = [...this.pieces.entries()];
     const hit = ray.intersectObjects(
-      roots.map((p) => p.obj),
+      entries.map(([, p]) => p.obj),
       true,
     )[0];
-    if (hit) {
-      let o: THREE.Object3D | null = hit.object;
-      while (o) {
-        const found = roots.find((p) => p.obj === o);
-        if (found) return { r: found.r, c: found.c };
-        o = o.parent;
-      }
+    let o: THREE.Object3D | null = hit?.object ?? null;
+    while (o) {
+      const found = entries.find(([, p]) => p.obj === o);
+      if (found) return { id: found[0], o: found[1] };
+      o = o.parent;
     }
-    const pt = ray.ray.intersectPlane(this.plane, new THREE.Vector3());
-    if (!pt) return null;
-    const c = Math.round(pt.x + (this.cfg.cols - 1) / 2);
-    const r = Math.round(pt.z + (this.cfg.rows - 1) / 2);
+    // Dự phòng (mô hình nén có thể không bắt được tia): xét ô dưới con trỏ ở mặt bàn và ở lưng chừng thân quân.
+    for (const dy of [0.45, 0.15]) {
+      const pt = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -(this.cfg.top + dy)), new THREE.Vector3());
+      const sq = pt && this.cellAt(pt.x, pt.z);
+      const found = sq && entries.find(([, p]) => p.r === sq.r && p.c === sq.c && Math.hypot(pt.x - this.x(sq.c), pt.z - this.z(sq.r)) < 0.42);
+      if (found) return { id: found[0], o: found[1] };
+    }
+    return null;
+  }
+
+  private cellAt(x: number, z: number): Cell | null {
+    const c = Math.round(x + (this.cfg.cols - 1) / 2);
+    const r = Math.round(z + (this.cfg.rows - 1) / 2);
     if (c < 0 || c >= this.cfg.cols || r < 0 || r >= this.cfg.rows) return null;
     return { r, c };
+  }
+
+  private pick(ray: THREE.Raycaster): Cell | null {
+    const hit = this.pickPiece(ray);
+    if (hit) return { r: hit.o.r, c: hit.o.c };
+    const pt = ray.ray.intersectPlane(this.plane, new THREE.Vector3());
+    return pt ? this.cellAt(pt.x, pt.z) : null;
   }
 
   update(v: PieceView<P>) {
@@ -192,7 +266,7 @@ export class PieceScene<P> {
         t.scene.add(obj);
         o = { obj, piece: pl.piece, r: pl.r, c: pl.c, flight: null, lift: 0 };
         this.pieces.set(pl.id, o);
-      } else if (o.r !== pl.r || o.c !== pl.c) {
+      } else if ((o.r !== pl.r || o.c !== pl.c) && this.drag?.id !== pl.id) {
         const p = o.obj.position;
         o.flight = { fx: p.x, fz: p.z, fy: p.y, tx: this.x(pl.c), tz: this.z(pl.r), t0: now };
         o.r = pl.r;
@@ -229,6 +303,7 @@ export class PieceScene<P> {
     const top = this.cfg.top;
     let busy = false;
     for (const [id, o] of this.pieces) {
+      if (this.drag?.id === id) continue;
       const want = id === this.selectedId ? this.cfg.lift : 0;
       if (Math.abs(o.lift - want) > 0.002) {
         o.lift += (want - o.lift) * 0.28;
