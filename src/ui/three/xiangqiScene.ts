@@ -6,90 +6,152 @@ import * as THREE from 'three';
 import { COLS, Piece, ROWS, Side } from '../../engine';
 import { pieceLabel } from '../pieces';
 import { PieceScene } from './pieceScene';
-import { woodGrain } from './tabletop';
+import { Quality, woodGrain } from './tabletop';
 
 const MARGIN = 0.85;
 const BW = COLS - 1 + 2 * MARGIN; // 9.7
 const BD = ROWS - 1 + 2 * MARGIN; // 10.7
 const THICK = 0.38;
 const TOP = THICK;
-const PR = 0.42; // bán kính quân
+const PR = 0.44; // bán kính quân
 const PH = 0.22; // độ dày quân
+const FACE_R = PR - 0.08; // bán kính mặt in chữ
+
+/** Mặt cắt quân cờ (bán kính, độ cao) từ đáy lên: cạnh bo tròn, gờ nổi quanh mặt, mặt hơi lõm. */
+const PROFILE: [number, number][] = [
+  [0, 0],
+  [PR * 0.94, 0],
+  [PR, 0.03],
+  [PR, PH - 0.04],
+  [PR - 0.012, PH - 0.01],
+  [PR - 0.035, PH + 0.006],
+  [PR - 0.062, PH + 0.006],
+  [PR - 0.078, PH - 0.012],
+  [FACE_R, PH - 0.012],
+];
 
 /** Dựng cảnh cờ tướng 3D trong `container`. */
-export function createXiangqiScene(container: HTMLElement): PieceScene<Piece> {
-  let geo: THREE.CylinderGeometry | null = null;
-  let sideMat: THREE.MeshStandardMaterial | null = null;
-  let bottomMat: THREE.MeshStandardMaterial | null = null;
-  const topMats = new Map<string, THREE.MeshStandardMaterial>();
+export function createXiangqiScene(container: HTMLElement, quality: Quality): PieceScene<Piece> {
+  const high = quality === 'high';
+  let body: THREE.LatheGeometry | null = null;
+  let face: THREE.CircleGeometry | null = null;
+  let bodyMat: THREE.MeshStandardMaterial | null = null;
+  const faceMats = new Map<string, THREE.MeshStandardMaterial>();
 
-  return new PieceScene<Piece>(container, {
-    cols: COLS,
-    rows: ROWS,
-    boardWidth: BW,
-    boardDepth: BD,
-    polar: 0.56,
-    top: TOP,
-    ringRadius: PR + 0.02,
-    ringOnTop: PH,
-    squareSize: 0.98,
-    lift: 0.42,
-    buildBoard(t) {
-      // Bàn cờ: khối gỗ, mặt trên là canvas kẻ ô.
-      const boardTex = t.track(new THREE.CanvasTexture(boardCanvas()));
-      boardTex.colorSpace = THREE.SRGBColorSpace;
-      boardTex.anisotropy = t.renderer.capabilities.getMaxAnisotropy();
-      const sideTex = t.track(new THREE.CanvasTexture(edgeCanvas()));
-      sideTex.colorSpace = THREE.SRGBColorSpace;
-      const top = t.track(new THREE.MeshStandardMaterial({ map: boardTex, roughness: 0.55 }));
-      const edge = t.track(new THREE.MeshStandardMaterial({ map: sideTex, roughness: 0.6 }));
-      const board = new THREE.Mesh(t.track(new THREE.BoxGeometry(BW, THICK, BD)), [edge, edge, top, edge, edge, edge]);
-      board.position.y = THICK / 2;
-      board.receiveShadow = true;
-      board.castShadow = true;
-      t.scene.add(board);
+  return new PieceScene<Piece>(
+    container,
+    {
+      cols: COLS,
+      rows: ROWS,
+      boardWidth: BW,
+      boardDepth: BD,
+      polar: 0.5,
+      top: TOP,
+      ringRadius: PR + 0.04,
+      ringOnTop: PH,
+      squareSize: 0.98,
+      lift: 0.42,
+      dotRadius: 0.17,
+      buildBoard(t) {
+        // Bàn cờ: khối gỗ, mặt trên là canvas kẻ ô (mức cao: vẽ trên vân gỗ sồi thật).
+        const canvas = boardCanvas(null);
+        const boardTex = t.track(new THREE.CanvasTexture(canvas));
+        boardTex.colorSpace = THREE.SRGBColorSpace;
+        boardTex.anisotropy = t.renderer.capabilities.getMaxAnisotropy();
+        const top = t.track(new THREE.MeshStandardMaterial({ map: boardTex, roughness: 0.5 }));
+        let edge: THREE.MeshStandardMaterial;
+        if (high) {
+          t.image('oak_diff').then((img) => {
+            if (!img) return;
+            boardCanvas(img, canvas);
+            boardTex.needsUpdate = true;
+            t.invalidate();
+          });
+          top.roughnessMap = t.texture('oak_rough', { color: false });
+          edge = t.track(new THREE.MeshStandardMaterial({ map: t.texture('oak_diff'), color: 0xa0683a, roughness: 0.45 }));
+        } else {
+          const sideTex = t.track(new THREE.CanvasTexture(edgeCanvas()));
+          sideTex.colorSpace = THREE.SRGBColorSpace;
+          edge = t.track(new THREE.MeshStandardMaterial({ map: sideTex, roughness: 0.6 }));
+        }
+        const board = new THREE.Mesh(t.track(new THREE.BoxGeometry(BW, THICK, BD)), [edge, edge, top, edge, edge, edge]);
+        board.position.y = THICK / 2;
+        board.receiveShadow = true;
+        board.castShadow = true;
+        t.scene.add(board);
+      },
+      makePiece(p, t) {
+        // Thân quân tiện tròn có gờ viền; mặt quân là đĩa riêng in chữ (mức cao: chữ nổi nhờ bump map).
+        body ??= t.track(new THREE.LatheGeometry(PROFILE.map(([r, y]) => new THREE.Vector2(r, y)), 40));
+        face ??= t.track(new THREE.CircleGeometry(FACE_R, 40).rotateX(-Math.PI / 2).translate(0, PH - 0.012, 0));
+        bodyMat ??= t.track(
+          new THREE.MeshStandardMaterial({
+            color: 0xe7cf9f,
+            roughness: 0.42,
+            ...(high ? { map: t.texture('oak_diff'), color: 0xf3dcaf } : {}),
+          }),
+        );
+        const key = p.side + p.type;
+        let faceMat = faceMats.get(key);
+        if (!faceMat) {
+          const ft = (c: HTMLCanvasElement, color: boolean) => {
+            const x = t.track(new THREE.CanvasTexture(c));
+            if (color) x.colorSpace = THREE.SRGBColorSpace;
+            x.anisotropy = 8;
+            return x;
+          };
+          faceMat = t.track(
+            new THREE.MeshStandardMaterial({
+              map: ft(pieceFaceCanvas(pieceLabel(p), p.side), true),
+              roughness: 0.38,
+              ...(high ? { bumpMap: ft(pieceBumpCanvas(pieceLabel(p)), false), bumpScale: 3 } : {}),
+            }),
+          );
+          faceMats.set(key, faceMat);
+        }
+        const g = new THREE.Group();
+        const b = new THREE.Mesh(body, bodyMat);
+        b.castShadow = true;
+        b.receiveShadow = true;
+        const f = new THREE.Mesh(face, faceMat);
+        f.receiveShadow = true;
+        g.add(b, f);
+        return g;
+      },
+      // Chữ trên mọi quân quay về phía người đang xem (lật bàn thì xoay theo).
+      facing: (_p, flipped) => (flipped ? Math.PI : 0),
     },
-    makePiece(p, t) {
-      // Quân: trụ dẹt 28 cạnh, hơi thon ở đáy; gốc toạ độ ở đáy quân.
-      geo ??= t.track(new THREE.CylinderGeometry(PR, PR * 0.97, PH, 28, 1).translate(0, PH / 2, 0));
-      sideMat ??= t.track(new THREE.MeshStandardMaterial({ color: 0xe9d3a6, roughness: 0.45 }));
-      bottomMat ??= t.track(new THREE.MeshStandardMaterial({ color: 0xc9ab78, roughness: 0.7 }));
-      const key = p.side + p.type;
-      let topMat = topMats.get(key);
-      if (!topMat) {
-        const tex = t.track(new THREE.CanvasTexture(pieceFaceCanvas(pieceLabel(p), p.side)));
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = 4;
-        // Mặt trên của trụ: xoay vân để chữ đứng thẳng khi nhìn từ phía +z.
-        tex.center.set(0.5, 0.5);
-        tex.rotation = Math.PI / 2;
-        topMat = t.track(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.4 }));
-        topMats.set(key, topMat);
-      }
-      const mesh = new THREE.Mesh(geo, [sideMat, topMat, bottomMat]);
-      mesh.castShadow = true;
-      return mesh;
-    },
-    // Chữ trên mọi quân quay về phía người đang xem (lật bàn thì xoay theo).
-    facing: (_p, flipped) => (flipped ? Math.PI : 0),
-  });
+    quality,
+  );
 }
 
 /* ---------- Vẽ hình bằng canvas (không cần tải ảnh) ---------- */
 
 const PX = 100; // điểm ảnh cho mỗi ô
 
-function boardCanvas(): HTMLCanvasElement {
-  const c = document.createElement('canvas');
+/** Mặt bàn: nền gỗ (ảnh vân sồi nếu có, không thì vẽ vân giả) rồi kẻ ô lên trên. */
+function boardCanvas(wood: HTMLImageElement | null, into?: HTMLCanvasElement): HTMLCanvasElement {
+  const c = into ?? document.createElement('canvas');
   c.width = Math.round(BW * PX);
   c.height = Math.round(BD * PX);
   const g = c.getContext('2d')!;
-  const grad = g.createLinearGradient(0, 0, c.width, c.height);
-  grad.addColorStop(0, '#e8c58a');
-  grad.addColorStop(1, '#ddb478');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, c.width, c.height);
-  woodGrain(g, c.width, c.height, ['#c99a5e', '#d8ae72', '#b98a52', '#e6c28a'], 0.35, 7);
+  if (wood) {
+    // Vân gỗ chạy dọc ảnh: xoay ngang cho giống bàn cờ thật, phủ lớp vàng ấm cho chữ dễ đọc.
+    g.save();
+    g.translate(c.width / 2, c.height / 2);
+    g.rotate(Math.PI / 2);
+    g.drawImage(wood, -c.height / 2, -c.width / 2, c.height, c.width);
+    g.restore();
+    g.fillStyle = 'rgba(236,196,128,.28)';
+    g.fillRect(0, 0, c.width, c.height);
+  } else {
+    const grad = g.createLinearGradient(0, 0, c.width, c.height);
+    grad.addColorStop(0, '#e8c58a');
+    grad.addColorStop(1, '#ddb478');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, c.width, c.height);
+    woodGrain(g, c.width, c.height, ['#c99a5e', '#d8ae72', '#b98a52', '#e6c28a'], 0.35, 7);
+  }
 
   const ox = MARGIN * PX;
   const oy = MARGIN * PX;
@@ -181,6 +243,8 @@ function edgeCanvas(): HTMLCanvasElement {
   return c;
 }
 
+const HAN_FONT = `'Noto Serif CJK SC','Songti SC','SimSun','WenQuanYi Zen Hei',serif`;
+
 function pieceFaceCanvas(label: string, side: Side): HTMLCanvasElement {
   const S = 256;
   const c = document.createElement('canvas');
@@ -189,16 +253,38 @@ function pieceFaceCanvas(label: string, side: Side): HTMLCanvasElement {
   const ink = side === 'r' ? '#b3261e' : '#1f1f1f';
   const rg = g.createRadialGradient(S * 0.42, S * 0.38, S * 0.05, S / 2, S / 2, S / 2);
   rg.addColorStop(0, '#fbf1db');
-  rg.addColorStop(1, '#ead2a2');
+  rg.addColorStop(1, '#e6cb98');
   g.fillStyle = rg;
   g.fillRect(0, 0, S, S);
   g.strokeStyle = ink;
-  g.lineWidth = S * 0.035;
+  g.lineWidth = S * 0.03;
   g.beginPath();
-  g.arc(S / 2, S / 2, S * 0.4, 0, Math.PI * 2);
+  g.arc(S / 2, S / 2, S * 0.43, 0, Math.PI * 2);
   g.stroke();
   g.fillStyle = ink;
-  g.font = `700 ${S * 0.5}px 'Noto Serif CJK SC','Songti SC','SimSun','WenQuanYi Zen Hei',serif`;
+  g.font = `700 ${S * 0.58}px ${HAN_FONT}`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(label, S / 2, S / 2 + S * 0.02);
+  return c;
+}
+
+/** Bản đồ độ cao cho mặt quân: chữ và vòng tròn nổi lên (trắng = cao). */
+function pieceBumpCanvas(label: string): HTMLCanvasElement {
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, S, S);
+  g.filter = 'blur(1.5px)';
+  g.strokeStyle = '#fff';
+  g.lineWidth = S * 0.03;
+  g.beginPath();
+  g.arc(S / 2, S / 2, S * 0.43, 0, Math.PI * 2);
+  g.stroke();
+  g.fillStyle = '#fff';
+  g.font = `700 ${S * 0.58}px ${HAN_FONT}`;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillText(label, S / 2, S / 2 + S * 0.02);

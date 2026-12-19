@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { SUIT_SYMBOL, isRed, rankLabel } from '../../cards/cards';
-import { Tabletop } from './tabletop';
+import { Quality, Tabletop } from './tabletop';
 
 export interface SeatModel {
   empty: boolean;
@@ -34,10 +34,12 @@ export interface TableModel {
   pot: number;
 }
 
-const RX = 6.4; // bán kính bàn theo x
+const RX = 6.4;
+const ZONE_W = 2.25; // bề rộng phần đặt bài trong ô mỗi ghế // bán kính bàn theo x
 const RZ = 3.9; // theo z
 const CW = 0.78; // lá bài
 const CH = 1.1;
+const CARD_T = 0.016; // độ dày lá bài
 const FELT_Y = 0.32;
 const CHIP_R = 0.2;
 const CHIP_H = 0.055;
@@ -52,14 +54,19 @@ const CHIP_KINDS: [number, number][] = [
 ];
 
 interface CardObj {
-  mesh: THREE.Mesh;
+  mesh: THREE.Group;
+  /** Tấm mặt bài nằm trên thân lá (ẩn khi lá úp). */
+  faceMesh: THREE.Mesh;
   face: string | null;
   fly: { from: THREE.Vector3; to: THREE.Vector3; t0: number; ry0: number; ry: number } | null;
 }
 
 export class CardScene {
   readonly table: Tabletop;
-  private cardGeo: THREE.PlaneGeometry;
+  private cardBody: THREE.BufferGeometry;
+  private cardFace: THREE.BufferGeometry;
+  private bodyMats: THREE.Material[];
+  private fleece: HTMLImageElement | null = null;
   private faceMats = new Map<string, THREE.MeshStandardMaterial>();
   private cards = new Map<string, CardObj>();
   private dyn = new THREE.Group(); // chip, nhãn, nút D: dựng lại mỗi lần cập nhật
@@ -72,21 +79,33 @@ export class CardScene {
   private dealerMat: THREE.MeshStandardMaterial;
   private labelGeo = new THREE.PlaneGeometry(1, 1);
 
-  constructor(container: HTMLElement) {
-    const t = (this.table = new Tabletop(container, { fitWidth: RX * 2 * 0.93, fitDepth: RZ * 2 * 0.95, fitHeight: 0.4, polar: 0.7 }));
+  constructor(container: HTMLElement, quality: Quality) {
+    const high = quality === 'high';
+    const t = (this.table = new Tabletop(container, { fitWidth: RX * 2 + 0.8, fitDepth: RZ * 2 * 0.98, fitHeight: 0.4, polar: 0.62, quality }));
     t.target.set(0, 0, 0.3);
     t.track(this.labelGeo);
 
-    // Mép bàn bọc da nâu, mặt nỉ xanh.
-    const rim = new THREE.Mesh(
-      t.track(new THREE.CylinderGeometry(1, 1.02, FELT_Y, 64)),
-      t.track(new THREE.MeshStandardMaterial({ color: 0x4a2a17, roughness: 0.45 })),
-    );
+    // Mép bàn bọc da nâu (mức cao: vân da thật của Poly Haven), mặt nỉ xanh.
+    const rimMat = high
+      ? new THREE.MeshStandardMaterial({ map: t.texture('leather_diff', { repeat: 3 }), normalMap: t.texture('leather_nor', { color: false, repeat: 3 }), color: 0xb07a55, roughness: 0.5 })
+      : new THREE.MeshStandardMaterial({ color: 0x4a2a17, roughness: 0.45 });
+    const rim = new THREE.Mesh(t.track(new THREE.CylinderGeometry(1, 1.02, FELT_Y, 64)), t.track(rimMat));
     rim.scale.set(RX + 0.35, 1, RZ + 0.35);
     rim.position.y = FELT_Y / 2 - 0.01;
     rim.castShadow = rim.receiveShadow = true;
     t.scene.add(rim);
     this.feltMat = t.track(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }));
+    if (high) {
+      this.feltMat.normalMap = t.texture('fleece_nor', { color: false, repeat: 7 });
+      this.feltMat.normalScale.set(0.6, 0.6);
+      t.image('fleece_detail').then((img) => {
+        this.fleece = img;
+        const n = this.feltSeats;
+        this.feltSeats = -1;
+        if (n > 0) this.drawFelt(n);
+        t.invalidate();
+      });
+    }
     const felt = new THREE.Mesh(t.track(new THREE.CircleGeometry(1, 64)), this.feltMat);
     felt.rotation.x = -Math.PI / 2;
     felt.scale.set(RX, RZ, 1);
@@ -94,8 +113,11 @@ export class CardScene {
     felt.receiveShadow = true;
     t.scene.add(felt);
 
-    this.cardGeo = t.track(new THREE.PlaneGeometry(CW, CH));
-    this.cardGeo.rotateX(-Math.PI / 2);
+    // Lá bài: thân bo góc có độ dày (cạnh trắng, mặt là hình lưng bài) + tấm mặt bài phía trên.
+    const shape = roundedRectShape(CW, CH, 0.07);
+    this.cardBody = t.track(cardUv(new THREE.ExtrudeGeometry(shape, { depth: CARD_T, bevelEnabled: false, curveSegments: 4 })).rotateX(-Math.PI / 2));
+    this.cardFace = t.track(cardUv(new THREE.ShapeGeometry(shape, 4)).rotateX(-Math.PI / 2).translate(0, CARD_T + 0.0015, 0));
+    this.bodyMats = [this.faceMat(null), t.track(new THREE.MeshStandardMaterial({ color: 0xf4efe4, roughness: 0.6 }))];
     this.chipGeo = t.track(new THREE.CylinderGeometry(CHIP_R, CHIP_R, CHIP_H, 18));
     this.dealerMat = t.track(new THREE.MeshStandardMaterial({ map: t.track(texture(dealerCanvas())), roughness: 0.4 }));
     t.scene.add(this.dyn);
@@ -155,14 +177,25 @@ export class CardScene {
     c.height = Math.round((S * RZ) / RX);
     const g = c.getContext('2d')!;
     const rg = g.createRadialGradient(S / 2, c.height / 2, 40, S / 2, c.height / 2, S * 0.55);
-    rg.addColorStop(0, '#1f7a4c');
+    rg.addColorStop(0, '#23885a');
     rg.addColorStop(1, '#0f4f30');
     g.fillStyle = rg;
     g.fillRect(0, 0, S, c.height);
-    // Đốm nỉ
-    for (let i = 0; i < 6000; i++) {
-      g.fillStyle = `rgba(${Math.random() < 0.5 ? '0,0,0' : '255,255,255'},.035)`;
-      g.fillRect(Math.random() * S, Math.random() * c.height, 2, 2);
+    if (this.fleece) {
+      // Vân nỉ thật (Poly Haven "Polar Fleece", CC0) nhân lên màu xanh.
+      g.save();
+      g.globalCompositeOperation = 'multiply';
+      const tile = 256;
+      for (let x = 0; x < S; x += tile) for (let y = 0; y < c.height; y += tile) g.drawImage(this.fleece, x, y, tile, tile);
+      g.restore();
+      g.fillStyle = 'rgba(40,140,90,.12)';
+      g.fillRect(0, 0, S, c.height);
+    } else {
+      // Đốm nỉ vẽ giả
+      for (let i = 0; i < 6000; i++) {
+        g.fillStyle = `rgba(${Math.random() < 0.5 ? '0,0,0' : '255,255,255'},.035)`;
+        g.fillRect(Math.random() * S, Math.random() * c.height, 2, 2);
+      }
     }
     // Đường viền trong
     g.strokeStyle = 'rgba(255,236,170,.45)';
@@ -207,17 +240,24 @@ export class CardScene {
       seen.add(key);
       let o = this.cards.get(key);
       if (!o) {
-        const mesh = new THREE.Mesh(this.cardGeo, this.faceMat(face));
-        mesh.castShadow = true;
+        const mesh = new THREE.Group();
+        const body = new THREE.Mesh(this.cardBody, this.bodyMats);
+        body.castShadow = true;
+        body.receiveShadow = true;
+        const faceMesh = new THREE.Mesh(this.cardFace, this.faceMat(face));
+        faceMesh.visible = face !== null;
+        faceMesh.receiveShadow = true;
+        mesh.add(body, faceMesh);
         mesh.position.copy(from);
         mesh.rotation.y = ry;
         t.scene.add(mesh);
-        o = { mesh, face, fly: { from: from.clone(), to: to.clone(), t0: now, ry0: ry, ry } };
+        o = { mesh, faceMesh, face, fly: { from: from.clone(), to: to.clone(), t0: now, ry0: ry, ry } };
         this.cards.set(key, o);
       } else {
         if (o.face !== face) {
           o.face = face;
-          o.mesh.material = this.faceMat(face);
+          o.faceMesh.material = this.faceMat(face);
+          o.faceMesh.visible = face !== null;
         }
         if (!o.fly && o.mesh.position.distanceTo(to) > 0.001) o.fly = { from: o.mesh.position.clone(), to: to.clone(), t0: now, ry0: o.mesh.rotation.y, ry };
         else if (o.fly) o.fly.to.copy(to);
@@ -251,30 +291,35 @@ export class CardScene {
         this.dyn.add(nm);
       }
 
-      // Bài: các tay xếp cạnh nhau, lá trong một tay xoè chồng lên nhau.
+      // Bài: các tay xếp cạnh nhau. Ít lá thì đặt rời nhau cho dễ đọc; nhiều lá thì xoè chồng
+      // vừa khít bề rộng ô của ghế (không tràn ra ngoài). Lá úp của người khác xếp thành chồng gọn.
       const hands = s.hands;
       const all = hands.flat();
-      const step = all.length > 3 && all.every((f) => f === null) ? 0.13 : all.length > 6 ? 0.26 : 0.42;
+      const gapHands = 0.22;
+      const room = ZONE_W - gapHands * Math.max(0, hands.length - 1) - CW * hands.length;
+      const extra = all.length - hands.length; // số khoảng giữa các lá
+      const backs = all.length > 3 && all.every((f) => f === null);
+      const step = backs ? 0.12 : extra > 0 ? Math.min(CW + 0.07, room / extra) : 0;
       const widths = hands.map((h) => CW + step * Math.max(0, h.length - 1));
-      const total = widths.reduce((x, w) => x + w, 0) + 0.25 * Math.max(0, hands.length - 1);
+      const total = widths.reduce((x, w) => x + w, 0) + gapHands * Math.max(0, hands.length - 1);
       let off = -total / 2;
       hands.forEach((h, hi) => {
         h.forEach((face, ci) => {
           const pos = zone
             .clone()
             .addScaledVector(across, off + CW / 2 + ci * step)
-            .add(new THREE.Vector3(0, 0.006 + ci * 0.004, 0));
+            .add(new THREE.Vector3(0, 0.004 + ci * (CARD_T + 0.004), 0));
           placeCard(`s${k}:${hi}:${ci}`, face, pos, ry, deck);
         });
-        off += widths[hi] + 0.25;
+        off += widths[hi] + gapHands;
       });
 
-      // Chip cược: giữa ô và tâm bàn.
-      if (s.bet > 0) this.chipStack(s.bet, zone.clone().addScaledVector(inward, 0.95));
+      // Chip cược: trong ô của ghế, ngay bên phải bài (nhìn từ người ngồi), hơi nhích vào trong.
+      if (s.bet > 0) this.chipStack(s.bet, zone.clone().addScaledVector(across, Math.max(total, CW) / 2 + 0.42).addScaledVector(inward, 0.15), across);
       if (s.dealer) {
         const d = new THREE.Mesh(this.chipGeo, [this.dealerMat, this.dealerMat, this.dealerMat]);
         d.scale.set(1.15, 1, 1.15);
-        d.position.copy(zone).addScaledVector(across, total / 2 + 0.45).add(new THREE.Vector3(0, CHIP_H / 2, 0));
+        d.position.copy(zone).addScaledVector(across, -(Math.max(total, CW) / 2 + 0.4)).add(new THREE.Vector3(0, CHIP_H / 2, 0));
         d.rotation.y = ry;
         d.castShadow = true;
         this.dyn.add(d);
@@ -340,7 +385,7 @@ export class CardScene {
   };
 
   /** Chồng chip cho một số tiền: tách theo mệnh giá, mỗi mệnh giá một cột. */
-  private chipStack(amount: number, at: THREE.Vector3) {
+  private chipStack(amount: number, at: THREE.Vector3, dir = new THREE.Vector3(1, 0, 0)) {
     const cols: [number, number][] = [];
     let left = amount;
     for (const [v, color] of CHIP_KINDS) {
@@ -349,10 +394,18 @@ export class CardScene {
       left -= k * v;
     }
     cols.forEach(([count, color], i) => {
-      const x = at.x + (i - (cols.length - 1) / 2) * (CHIP_R * 2.1);
+      // Nhiều mệnh giá: các cột xếp sát nhau thành cụm 2 hàng cho gọn.
+      const col = i % 2;
+      const row = Math.floor(i / 2);
+      const nRows = Math.ceil(cols.length / 2);
+      const side = new THREE.Vector3(-dir.z, 0, dir.x);
+      const p = at
+        .clone()
+        .addScaledVector(dir, (col - (Math.min(cols.length, 2) - 1) / 2) * CHIP_R * 2.1)
+        .addScaledVector(side, (row - (nRows - 1) / 2) * CHIP_R * 2.1);
       for (let j = 0; j < count; j++) {
         const chip = new THREE.Mesh(this.chipGeo, this.chipMat(color));
-        chip.position.set(x + (j % 2) * 0.008, FELT_Y + CHIP_H / 2 + j * CHIP_H, at.z);
+        chip.position.set(p.x + (j % 2) * 0.008, FELT_Y + CHIP_H / 2 + j * CHIP_H, p.z);
         chip.rotation.y = j * 0.7;
         chip.castShadow = true;
         this.dyn.add(chip);
@@ -372,6 +425,35 @@ function texture(c: HTMLCanvasElement): THREE.CanvasTexture {
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
   return t;
+}
+
+/** Hình chữ nhật bo góc, tâm ở gốc toạ độ. */
+function roundedRectShape(w: number, h: number, r: number): THREE.Shape {
+  const s = new THREE.Shape();
+  const x = -w / 2;
+  const y = -h / 2;
+  s.moveTo(x + r, y);
+  s.lineTo(x + w - r, y);
+  s.quadraticCurveTo(x + w, y, x + w, y + r);
+  s.lineTo(x + w, y + h - r);
+  s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  s.lineTo(x + r, y + h);
+  s.quadraticCurveTo(x, y + h, x, y + h - r);
+  s.lineTo(x, y + r);
+  s.quadraticCurveTo(x, y, x + r, y);
+  return s;
+}
+
+/** Gán UV theo vị trí (0..1 trên cả lá) để ảnh mặt bài phủ vừa khít hình bo góc. */
+function cardUv<T extends THREE.BufferGeometry>(g: T): T {
+  const pos = g.getAttribute('position');
+  const uv = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    uv[i * 2] = pos.getX(i) / CW + 0.5;
+    uv[i * 2 + 1] = pos.getY(i) / CH + 0.5;
+  }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return g;
 }
 
 function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {

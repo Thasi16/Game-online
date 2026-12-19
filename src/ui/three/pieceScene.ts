@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import type { Placed } from '../boardCommon';
-import { Tabletop, easeInOut } from './tabletop';
+import { Quality, Tabletop, easeInOut } from './tabletop';
 
 export interface Cell {
   r: number;
@@ -48,6 +48,10 @@ export interface PieceSceneConfig<P> {
   makePiece(p: P, t: Tabletop): THREE.Object3D;
   /** Hướng quân theo phía người xem (ví dụ chữ cờ tướng quay về người xem). */
   facing(p: P, flipped: boolean): number;
+  /** Tải trước tài nguyên (mô hình); xong thì dựng lại các quân bằng makePiece. */
+  prepare?(t: Tabletop): Promise<void>;
+  /** Bán kính chấm ô đi được. */
+  dotRadius?: number;
 }
 
 interface PieceObj<P> {
@@ -67,15 +71,18 @@ export class PieceScene<P> {
   private marks = new THREE.Group();
   private res: {
     dot: THREE.CircleGeometry;
+    dotEdge: THREE.RingGeometry;
     ring: THREE.RingGeometry;
     square: THREE.PlaneGeometry;
     dotMat: THREE.MeshBasicMaterial;
+    dotEdgeMat: THREE.MeshBasicMaterial;
     ringMat: THREE.MeshBasicMaterial;
     fromMat: THREE.MeshBasicMaterial;
     toMat: THREE.MeshBasicMaterial;
     checkMat: THREE.MeshBasicMaterial;
   };
   private view: PieceView<P> | null = null;
+  private disposed = false;
   private selectedId: number | null = null;
   private plane: THREE.Plane;
 
@@ -84,24 +91,50 @@ export class PieceScene<P> {
   constructor(
     container: HTMLElement,
     private cfg: PieceSceneConfig<P>,
+    quality: Quality,
   ) {
-    const t = (this.table = new Tabletop(container, { fitWidth: cfg.boardWidth, fitDepth: cfg.boardDepth, fitHeight: cfg.top + (cfg.fitHeight ?? 0.5), polar: cfg.polar }));
+    const t = (this.table = new Tabletop(container, {
+      fitWidth: cfg.boardWidth,
+      fitDepth: cfg.boardDepth,
+      fitHeight: cfg.top + (cfg.fitHeight ?? 0.5),
+      polar: cfg.polar,
+      quality,
+    }));
     t.target.set(0, 0, 0.35);
     this.plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -cfg.top);
     cfg.buildBoard(t);
 
     const basic = (color: number, opacity: number) =>
       t.track(new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
-    this.res = {
-      dot: t.track(new THREE.CircleGeometry(0.14, 20)),
-      ring: t.track(new THREE.RingGeometry(cfg.ringRadius - 0.05, cfg.ringRadius + 0.05, 36)),
-      square: t.track(new THREE.PlaneGeometry(cfg.squareSize, cfg.squareSize)),
-      dotMat: basic(0x2e7d5b, 0.85),
-      ringMat: basic(0x2e7d5b, 0.9),
-      fromMat: basic(0xf2b84b, 0.4),
-      toMat: basic(0xf2b84b, 0.62),
-      checkMat: basic(0xe0352b, 0.9),
+    const dr = cfg.dotRadius ?? 0.2;
+    const tex = (c: HTMLCanvasElement) => {
+      const x = t.track(new THREE.CanvasTexture(c));
+      x.colorSpace = THREE.SRGBColorSpace;
+      return x;
     };
+    const squareMat = (fill: string, edge: string, w: number) =>
+      t.track(new THREE.MeshBasicMaterial({ map: tex(squareCanvas(fill, edge, w)), transparent: true, depthWrite: false }));
+    this.res = {
+      dot: t.track(new THREE.CircleGeometry(dr, 24)),
+      dotEdge: t.track(new THREE.RingGeometry(dr, dr + 0.045, 24)),
+      ring: t.track(new THREE.RingGeometry(cfg.ringRadius - 0.06, cfg.ringRadius + 0.06, 40)),
+      square: t.track(new THREE.PlaneGeometry(cfg.squareSize, cfg.squareSize)),
+      dotMat: basic(0x2fa36b, 0.92),
+      dotEdgeMat: basic(0xffffff, 0.85),
+      ringMat: basic(0x2fa36b, 0.95),
+      // Ô vừa đi: ô đích tô vàng đậm có viền sáng, ô xuất phát chỉ có viền.
+      fromMat: squareMat('rgba(255,196,60,.18)', 'rgba(255,200,70,.9)', 10),
+      toMat: squareMat('rgba(255,190,40,.55)', 'rgba(255,236,150,1)', 14),
+      checkMat: basic(0xe0352b, 0.95),
+    } as typeof this.res;
+    if (cfg.prepare)
+      cfg.prepare(t).then(() => {
+        if (this.disposed) return;
+        // Mô hình đã về: dựng lại toàn bộ quân bằng hình mới.
+        for (const o of this.pieces.values()) t.scene.remove(o.obj);
+        this.pieces.clear();
+        if (this.view) this.update(this.view);
+      });
     t.scene.add(this.marks);
 
     t.onTap = (ray) => {
@@ -239,11 +272,29 @@ export class PieceScene<P> {
     if (v.checkKing) flat(R.ring, R.checkMat, v.checkKing, ringY);
     for (const s of v.targets) {
       if (v.board[s.r][s.c]) flat(R.ring, R.ringMat, s, ringY);
-      else flat(R.dot, R.dotMat, s, top + 0.006);
+      else {
+        flat(R.dotEdge, R.dotEdgeMat, s, top + 0.006);
+        flat(R.dot, R.dotMat, s, top + 0.007);
+      }
     }
   }
 
   dispose() {
+    this.disposed = true;
     this.table.dispose();
   }
+}
+
+/** Ô vuông đánh dấu: nền mờ + viền, vẽ bằng canvas. */
+function squareCanvas(fill: string, edge: string, w: number): HTMLCanvasElement {
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d')!;
+  g.fillStyle = fill;
+  g.fillRect(0, 0, S, S);
+  g.strokeStyle = edge;
+  g.lineWidth = w;
+  g.strokeRect(w / 2 + 2, w / 2 + 2, S - w - 4, S - w - 4);
+  return c;
 }

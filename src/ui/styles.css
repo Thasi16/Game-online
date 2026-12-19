@@ -415,18 +415,32 @@ button.copy { padding: 5px 10px; border: 1px solid var(--accent); color: var(--a
 .board-holder { position: relative; }
 .board-holder > .board { width: 100%; }
 .board3d { width: 100%; aspect-ratio: 1 / 0.92; border-radius: 14px; overflow: hidden; background: #2a1d14; }
-.view-toggle {
-  position: absolute; top: 6px; right: 6px; z-index: 2; padding: 3px 9px; border-radius: 8px;
-  font-size: .8rem; font-weight: 700; letter-spacing: .03em;
-  background: rgba(255,250,241,.88); color: var(--ink); border: 1px solid var(--border);
-  box-shadow: 0 1px 3px rgba(0,0,0,.18);
+.view-controls {
+  position: absolute; top: 8px; right: 8px; left: 8px; z-index: 2; pointer-events: none;
+  display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end;
 }
-.view-toggle:hover { background: #fff; }
-.board-holder.is-3d .view-toggle { background: rgba(30,20,12,.65); color: #f8ecd0; border-color: rgba(255,255,255,.2); }
+.view-controls button {
+  pointer-events: auto; min-height: 36px; min-width: 40px; padding: 6px 12px; border-radius: 10px;
+  font-size: .95rem; font-weight: 700; letter-spacing: .02em;
+  background: rgba(255,250,241,.92); color: var(--ink); border: 1px solid var(--border);
+  box-shadow: 0 1px 4px rgba(0,0,0,.22);
+}
+.view-controls button:hover { background: #fff; }
+.view-controls.on button { background: rgba(30,20,12,.7); color: #f8ecd0; border-color: rgba(255,255,255,.22); }
+.view-controls.on button:hover { background: rgba(30,20,12,.88); }
+.view-controls .view-toggle { order: 9; }
+/* Ở chế độ 3D thanh nút nằm thành một hàng phía trên bàn, không che cảnh. */
+.view-controls.on { position: static; margin-bottom: 6px; padding: 0; order: -1; }
+.board-holder.is-3d { display: flex; flex-direction: column; }
+.felt-center > .view-controls.on { align-self: stretch; }
+@media (max-width: 520px) {
+  .view-controls button { min-height: 36px; padding: 5px 9px; font-size: .85rem; }
+  .view-controls .vc-label { display: none; }
+}
 .board3d.chess3d { aspect-ratio: 1 / 0.86; }
 .felt { position: relative; }
 .felt-center { position: relative; }
-.felt-center > .view-toggle { top: 6px; right: 6px; }
+.felt-center > .view-controls { top: 8px; }
 .board3d.cards3d { aspect-ratio: 1 / 0.58; border-radius: 16px; }
 .felt.is-3d .felt-center { align-items: stretch; padding: 0; }
 /* Ở chế độ 3D lá bài đã nằm trên bàn, khung ghế chỉ còn tên, giờ, nút. */

@@ -4,6 +4,7 @@ import { PkState } from '../../cards/poker';
 import { COMBO_NAME, SamState, sortSam } from '../../cards/sam';
 import { CARD_GAMES, CardTable, inHand, seatOf } from '../../cards/table';
 import { CardScene, SeatModel, TableModel } from '../three/cardScene';
+import { useQuality } from '../view3d';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyPlayer = { id: string; name: string; chips: number; [k: string]: any };
@@ -101,16 +102,20 @@ export function tableModel(table: CardTable, me: string): TableModel {
 
 /** Bàn bài 3D: phần vẽ; các nút, giờ, tên vẫn nằm ở giao diện thường bên ngoài. */
 export default function CardTable3D({ table, me }: { table: CardTable; me: string }) {
+  const [quality] = useQuality();
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<CardScene | null>(null);
+  const latest = useRef({ table, me });
+  latest.current = { table, me };
   useEffect(() => {
-    const s = new CardScene(host.current!);
+    const s = new CardScene(host.current!, quality);
     scene.current = s;
+    s.update(tableModel(latest.current.table, latest.current.me));
     return () => {
       s.dispose();
       scene.current = null;
     };
-  }, []);
+  }, [quality]);
   useEffect(() => {
     scene.current?.update(tableModel(table, me));
   });
