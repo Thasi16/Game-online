@@ -18,6 +18,8 @@ import {
 import { isTarget } from './BoardView';
 import { XiangqiBoard } from './XiangqiBoard';
 import { GuideButton } from './Guide';
+import { Icon } from './icons';
+import { TopBar } from './TopBar';
 import { navigate } from './nav';
 import { materialLead } from './pieces';
 import {
@@ -26,7 +28,6 @@ import {
   GameOverDialog,
   RepetitionNote,
   SIDE_NAME,
-  SoundToggle,
   resultText,
   useStoredFlag,
 } from './shared';
@@ -140,20 +141,13 @@ export function App() {
   const resultKey = game.result ? `${game.history.length}-${game.result.reason}` : null;
 
   return (
-    <div className={`app${focus ? ' focus' : ''}`}>
-      <header>
-        <button className="link" onClick={() => navigate({ page: 'lobby', game: 'xiangqi' })}>
-          ← Cờ tướng
-        </button>
-        <h1>Cờ Tướng</h1>
-        <span className="subtitle">Chơi hai người trên cùng một máy</span>
-        <GuideButton className="link guide-link" />
-      </header>
+    <div data-game="xiangqi" className={`app${focus ? ' focus' : ''}`}>
+      <TopBar back="Sảnh cờ tướng" onBack={() => navigate({ page: 'lobby', game: 'xiangqi' })} title="Cờ Tướng" sub="Hai người trên cùng một máy" guide={<GuideButton className="tool wide" />} />
 
       <div className="focus-bar">
         {statusBox}
         <button onClick={undo} disabled={!canUndo}>
-          ↶ Đi lại
+          <Icon name="undo" size={18} /> Đi lại
         </button>
         <button className="exit-focus" onClick={() => setFocus(false)}>
           Thoát chế độ tập trung
@@ -198,28 +192,25 @@ export function App() {
             <>
               <div className="actions">
                 <button onClick={undo} disabled={!canUndo} title="Bỏ nước vừa đi">
-                  ↶ Đi lại
+                  <Icon name="undo" size={18} /> Đi lại
                 </button>
-                <button onClick={onNewGame}>Ván mới</button>
-                <button onClick={() => setFlipped((f) => !f)}>Lật bàn cờ</button>
+                <button onClick={onNewGame}><Icon name="plus" size={18} /> Ván mới</button>
+                <button onClick={() => setFlipped((f) => !f)}><Icon name="flip" size={18} /> Lật bàn</button>
+                <button onClick={() => setFocus(true)} title="Ẩn bảng bên, phóng to bàn cờ">
+              <Icon name="expand" size={18} /> Tập trung
+            </button>
               </div>
               {!game.result && (
                 <div className="actions">
-                  <button onClick={() => setPending('draw')}>{me} cầu hòa</button>
+                  <button onClick={() => setPending('draw')}><Icon name="hands" size={18} /> Cầu hòa</button>
                   <button className="danger" onClick={() => setPending('resign')}>
-                    {me} xin thua
+                    <Icon name="flag" size={18} /> Xin thua
                   </button>
                 </div>
               )}
             </>
           )}
 
-          <div className="actions">
-            <SoundToggle />
-            <button onClick={() => setFocus(true)} title="Ẩn bảng bên, phóng to bàn cờ">
-              Chế độ tập trung
-            </button>
-          </div>
         </aside>
       </main>
 
@@ -228,7 +219,7 @@ export function App() {
           <button className="primary" onClick={startNew}>
             Ván mới
           </button>
-          {canUndo && <button onClick={undo}>↶ Đi lại</button>}
+          {canUndo && <button onClick={undo}><Icon name="undo" size={18} /> Đi lại</button>}
           <button onClick={() => setDismissed(resultKey)}>Đóng</button>
         </GameOverDialog>
       )}

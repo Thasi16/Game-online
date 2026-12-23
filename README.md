@@ -74,7 +74,10 @@ không đủ quân chiếu hết. Ngoài ra có cầu hòa, xin thua, đi lại 
 - `src/online/`: phòng online, dùng chung cho cả hai loại cờ (`settings.game` = `xiangqi` | `chess`; ghế `r` là bên đi trước: Đỏ / Trắng).
   - `table.ts`: luật bàn chơi (ghế, đi quân, đồng hồ, cầu hòa, xin đi lại, hết giờ, mất kết nối), hàm thuần có kiểm thử.
   - `room.ts`: đọc / ghi Firebase (tạo phòng, vào / rời phòng, transaction bàn chơi, chat, dọn phòng bỏ hoang).
-- `src/ui/`: giao diện React (chọn loại cờ, trang chủ, phòng online, chơi một máy, bàn cờ SVG). `src/ui/chess/`: phần riêng của cờ vua.
+- `src/cards/`: luật Poker, Blackjack, Sâm Lốc; `table.ts` là bàn bài chung, `log.ts` viết nhật ký ván.
+- `src/ui/`: giao diện React (trang chủ, sảnh, phòng online, chơi một máy). `chess/`: phần riêng của cờ vua; `cards/`: bàn bài; `three/`: cảnh 3D.
+  - Mỗi trò có màu riêng, khai báo ở đầu `styles.css` theo `[data-game=…]`.
+  - 3D chỉ bật trên màn hình laptop / máy bàn có chuột (`can3D` trong `view3d.tsx`); điện thoại, máy tính bảng luôn dùng 2D.
 
 ## Lộ trình
 

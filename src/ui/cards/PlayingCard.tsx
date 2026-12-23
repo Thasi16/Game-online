@@ -6,15 +6,18 @@ export function PlayingCard({
   small,
   selected,
   dim,
+  win,
   onClick,
 }: {
   card?: Card | null;
   small?: boolean;
   selected?: boolean;
   dim?: boolean;
+  /** Lá nằm trong bộ bài thắng. */
+  win?: boolean;
   onClick?: () => void;
 }) {
-  const cls = ['pc', small ? 'small' : '', selected ? 'selected' : '', dim ? 'dim' : '', onClick ? 'clickable' : ''];
+  const cls = ['pc', small ? 'small' : '', selected ? 'selected' : '', dim ? 'dim' : '', win ? 'win' : '', onClick ? 'clickable' : ''];
   if (!card) return <span className={[...cls, 'back'].join(' ')} aria-label="Lá bài úp" />;
   const red = isRed(card);
   const label = rankLabel(card);

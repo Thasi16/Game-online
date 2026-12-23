@@ -11,7 +11,7 @@
  * mỗi lá 2 còn trên tay (thối 2) đền thêm 5 lá; báo sâm thành công / tới trắng: mỗi người đền 20 lá;
  * báo sâm bị chặn: người báo đền mỗi người 20 lá.
  */
-import { Card, CardError, Rng, isRed, newDeck, rankOf, shuffle } from './cards';
+import { Card, CardError, Rng, cardLabel, isRed, newDeck, rankOf, shuffle } from './cards';
 import type { CardGameDef, HandPlayerIn, HandSummary } from './types';
 import { fmtDelta } from './blackjack';
 
@@ -103,6 +103,8 @@ export interface SamState {
   turn: number;
   /** Bộ đang nằm trên bàn (người khác phải chặn), null = người đi được đánh tự do. */
   current: { cards: Card[]; by: number; combo: Combo } | null;
+  /** Các bộ đã đánh trong vòng này, cũ trước mới sau (ván lưu từ bản cũ chưa có). */
+  pile?: { cards: Card[]; by: number }[];
   winner: number;
   result: { lines: string[] } | null;
   log: string[];
@@ -116,6 +118,13 @@ function clone(s: SamState): SamState {
 
 export function sortSam(cards: Card[]): Card[] {
   return [...cards].sort((a, b) => samValue(a) - samValue(b) || a[1].localeCompare(b[1]));
+}
+
+/** Tên ngắn của một bộ đã đánh, vd "7♠", "Đôi 7♠ 7♥", "Sảnh 3♠ 4♥ 5♦". */
+export function comboText(cards: Card[]): string {
+  const combo = parseCombo(cards);
+  const list = sortSam(cards).map(cardLabel).join(' ');
+  return combo && combo.type !== 'single' ? `${COMBO_NAME[combo.type]} ${list}` : list;
 }
 
 /** Tới trắng (thắng ngay khi chia bài). */
@@ -155,6 +164,7 @@ function newHand(players: HandPlayerIn[], prev: SamState | null, rng: Rng): SamS
     declarer: -1,
     turn: first,
     current: null,
+    pile: [],
     winner: -1,
     result: null,
     log: [],
@@ -267,9 +277,10 @@ function apply(s0: SamState, idx: number, a: SamAction): SamState {
     if (nx === s.current.by) {
       // Mọi người đều bỏ: người đánh sau cùng được đánh tự do.
       s.current = null;
+      s.pile = [];
       for (const q of s.players) {
         q.passed = false;
-        if (q.last === 'Bỏ lượt') q.last = undefined;
+        q.last = undefined;
       }
     }
     s.turn = nx;
@@ -281,7 +292,8 @@ function apply(s0: SamState, idx: number, a: SamAction): SamState {
   const prev = s.current;
   if (s.declarer >= 0 && idx !== s.declarer && prev) {
     p.hand = p.hand.filter((c) => !a.cards.includes(c));
-    s.current = { cards: a.cards, by: idx, combo };
+    s.current = { cards: sortSam(a.cards), by: idx, combo };
+    s.pile = [...(s.pile ?? []), { cards: s.current.cards, by: idx }];
     settle(s, idx, '', 'samFail');
     return s;
   }
@@ -292,8 +304,9 @@ function apply(s0: SamState, idx: number, a: SamAction): SamState {
   }
   p.hand = p.hand.filter((c) => !a.cards.includes(c));
   p.played += a.cards.length;
-  p.last = `${COMBO_NAME[combo.type]}${note}`;
+  p.last = `${comboText(a.cards)}${note ? ' (chặt 2)' : ''}`;
   s.current = { cards: sortSam(a.cards), by: idx, combo };
+  s.pile = [...(s.pile ?? []), { cards: s.current.cards, by: idx }];
   if (note) s.log.push(`${p.name} chặt 2${note}`);
   if (p.hand.length === 0) {
     settle(s, idx, '', s.declarer === idx ? 'sam' : 'normal');
@@ -302,6 +315,7 @@ function apply(s0: SamState, idx: number, a: SamAction): SamState {
   const nx = nextActive(s, idx);
   if (nx === idx) {
     s.current = null;
+    s.pile = [];
     for (const q of s.players) q.passed = false;
   }
   s.turn = nx;

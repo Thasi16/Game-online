@@ -3,9 +3,10 @@ import type { CardKind } from '../../cards/types';
 import { CardTable, addBot, due, newCardTable, sitDown } from '../../cards/table';
 import { CardError, cryptoRng } from '../../cards/cards';
 import { navigate, savedName } from '../nav';
-import { SoundToggle } from '../shared';
+import { GAME_INFO } from '../Lobby';
+import { TopBar } from '../TopBar';
+import { LogPanel } from './LogPanel';
 import { CardTableView, Change } from './CardTableView';
-import { CARD_TEXT } from './CardHome';
 import { CardGuideButton } from './CardGuide';
 
 const ME = 'toi';
@@ -37,6 +38,7 @@ export default function CardLocal({ kind }: { kind: CardKind }) {
   const [table, setTable] = useState<CardTable>(() => load(kind));
   const [now, setNow] = useState(Date.now);
   const [error, setError] = useState('');
+  const { name } = GAME_INFO[kind];
   const tableRef = useRef(table);
   tableRef.current = table;
 
@@ -75,20 +77,17 @@ export default function CardLocal({ kind }: { kind: CardKind }) {
   };
 
   return (
-    <div className="app cards-app">
-      <header>
-        <button className="link" onClick={() => navigate({ page: 'lobby', game: kind })}>
-          ← Trang {CARD_TEXT[kind].name}
-        </button>
-        <h1>{CARD_TEXT[kind].title.replace(' Online', '')}</h1>
-        <span className="subtitle">Chơi với máy · chip ảo</span>
-        <CardGuideButton kind={kind} className="link guide-link" />
-        <div className="actions">
-          <SoundToggle />
-        </div>
-      </header>
-      {error && <p className="error">{error}</p>}
-      <CardTableView table={table} me={ME} myName={savedName() || 'Bạn'} now={now} send={send} local />
+    <div className="app cards-app" data-game={kind}>
+      <TopBar back={`Sảnh ${name}`} onBack={() => navigate({ page: 'lobby', game: kind })} title={name} sub="Chơi với máy, chip ảo" guide={<CardGuideButton kind={kind} className="tool wide" />} />
+      <main>
+        <section className="felt-area">
+          {error && <p className="error toast">{error}</p>}
+          <CardTableView table={table} me={ME} myName={savedName() || 'Bạn'} now={now} send={send} local />
+        </section>
+        <aside className="panel">
+          <LogPanel log={table.log} />
+        </aside>
+      </main>
     </div>
   );
 }

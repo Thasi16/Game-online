@@ -3,6 +3,9 @@ import { createRoot } from 'react-dom/client';
 import { App } from './ui/App';
 import { GamePicker, Home } from './ui/Home';
 import { Route, currentRoute, isCardGame } from './ui/nav';
+import '@fontsource/be-vietnam-pro/400.css';
+import '@fontsource/be-vietnam-pro/600.css';
+import '@fontsource/be-vietnam-pro/800.css';
 import './ui/styles.css';
 
 // Phần online (Firebase) chỉ tải khi vào phòng; cờ vua chỉ tải khi chọn cờ vua.
@@ -24,7 +27,7 @@ function Root() {
     if (route.page === 'room') return; // phòng tự đặt tiêu đề (có mã phòng)
     document.title = route.page === 'lobby' || route.page === 'local' ? TITLE[route.game] : 'Chơi cờ và bài online';
   }, [route]);
-  const loading = <div className="app">Đang tải…</div>;
+  const loading = <div className="app loading">Đang tải…</div>;
   if ((route.page === 'local' || route.page === 'lobby') && isCardGame(route.game))
     return (
       <Suspense fallback={loading}>

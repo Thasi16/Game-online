@@ -70,6 +70,17 @@ export function BoardView({
     );
   }
 
+  // Dấu góc ở vị trí ban đầu của Pháo và Tốt
+  const marks = [[2, 1], [2, 7], [7, 1], [7, 7], ...[3, 6].flatMap((r) => [0, 2, 4, 6, 8].map((c) => [r, c]))]
+    .flatMap(([r, c]) =>
+      [-1, 1].flatMap((sx) =>
+        (c === 0 && sx < 0) || (c === COLS - 1 && sx > 0)
+          ? []
+          : [-1, 1].map((sy) => `M${PAD + c * CELL + sx * 5} ${PAD + r * CELL + sy * 14}v${-sy * 9}h${sx * 9}`),
+      ),
+    )
+    .join('');
+
   const topSide: Side = flipped ? 'r' : 'b';
   const bottomSide: Side = flipped ? 'b' : 'r';
   const checkedKing = checkSide ? findKing(board, checkSide) : null;
@@ -138,7 +149,10 @@ export function BoardView({
     >
       <rect x={0} y={0} width={W} height={H} rx={14} className="board-bg" />
       <rect x={PAD - 6} y={PAD - 6} width={W - 2 * PAD + 12} height={H - 2 * PAD + 12} className="board-frame" />
-      <g className="grid">{lines}</g>
+      <g className="grid">
+        {lines}
+        <path d={marks} />
+      </g>
       <text x={PAD + 2 * CELL} y={PAD + 4.5 * CELL} dy="0.36em" className="river">
         {flipped ? 'Hán giới' : 'Sở hà'}
       </text>

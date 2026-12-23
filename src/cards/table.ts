@@ -7,6 +7,7 @@ import { CardError, Rng } from './cards';
 import { blackjack } from './blackjack';
 import { poker } from './poker';
 import { sam } from './sam';
+import { LOG_MAX, LogEntry, describeAction, describeEnd, describeStart } from './log';
 import type { CardGameDef, CardKind } from './types';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -44,6 +45,8 @@ export interface CardTable {
   botNo: number;
   /** Ván tự chia tiếp sau khi xong (tắt khi chơi một mình và đang xem kết quả). */
   autoNext: boolean;
+  /** Nhật ký các ván gần đây (bàn lưu từ bản cũ chưa có). */
+  log?: LogEntry[];
 }
 
 export interface Presence {
@@ -136,7 +139,19 @@ export function startHand(t: CardTable, now: number, rng: Rng): CardTable {
   n.handNo += 1;
   n.turnAt = now;
   syncChips(n);
+  addLog(n, describeStart(t.kind, n.hand));
+  logEnd(n);
   return n;
+}
+
+function addLog(t: CardTable, lines: Omit<LogEntry, 'h'>[]): void {
+  t.log = [...(t.log ?? []), ...lines.map((l) => ({ h: t.handNo, ...l }))].slice(-LOG_MAX);
+}
+
+/** Ván vừa xong (kể cả tới trắng ngay lúc chia): ghi dòng kết quả. */
+function logEnd(t: CardTable): void {
+  const sum = CARD_GAMES[t.kind].done(t.hand) ? CARD_GAMES[t.kind].summary(t.hand) : null;
+  if (sum) addLog(t, describeEnd(t.kind, t.hand, sum.delta));
 }
 
 function syncChips(t: CardTable): void {
@@ -149,6 +164,8 @@ function applyIdx(t: CardTable, idx: number, action: unknown, now: number, rng: 
   n.hand = def.apply(t.hand, idx, action, rng);
   n.turnAt = now;
   syncChips(n);
+  addLog(n, describeAction(t.kind, t.hand, idx, action, n.hand));
+  logEnd(n);
   return n;
 }
 

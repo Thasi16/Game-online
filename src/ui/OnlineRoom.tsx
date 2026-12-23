@@ -26,10 +26,12 @@ import {
   standUp,
 } from '../online/table';
 import { AnyGame, isCardGame, navigate, saveName, savedName } from './nav';
+import { Icon } from './icons';
+import { TopBar } from './TopBar';
 import { GuideButton } from './Guide';
 import { ChessGuideButton } from './chess/ChessGuide';
 import { useChessPane } from './chess/ChessPane';
-import { FOCUS_KEY, GameOverDialog, SoundToggle, useStoredFlag } from './shared';
+import { FOCUS_KEY, GameOverDialog, useStoredFlag } from './shared';
 import { useXiangqiPane } from './XiangqiPane';
 
 /** Rời phòng khi trang này bị đóng (chuyển trang). Hoãn một chút để React StrictMode gắn lại không bị tính là rời. */
@@ -62,12 +64,9 @@ function NamePrompt({ code, onDone }: { code: string; onDone: (n: string) => voi
   }
   return (
     <div className="app home">
-      <header>
-        <h1>Phòng cờ online</h1>
-        <span className="subtitle">Phòng {code}</span>
-      </header>
+      <SimpleHeader />
       <form className="card narrow" onSubmit={submit}>
-        <h2>Nhập tên để vào phòng</h2>
+        <h2>Vào phòng {code}</h2>
         <label className="field">
           <span>Tên của bạn</span>
           <input autoFocus value={value} maxLength={NAME_MAX} onChange={(e) => setValue(e.target.value)} />
@@ -77,6 +76,17 @@ function NamePrompt({ code, onDone }: { code: string; onDone: (n: string) => voi
         </div>
       </form>
     </div>
+  );
+}
+
+function SimpleHeader() {
+  return (
+    <header className="topbar">
+      <button className="back" onClick={() => navigate({ page: 'home' })}>
+        <Icon name="back" />
+        <span className="back-text">Chọn trò chơi</span>
+      </button>
+    </header>
   );
 }
 
@@ -167,9 +177,7 @@ function leaveQuietly(code: string, uid: string) {
 function Message({ text }: { text: string }) {
   return (
     <div className="app home">
-      <header>
-        <h1>Phòng cờ online</h1>
-      </header>
+      <SimpleHeader />
       <section className="card narrow">
         <p>{text}</p>
         <div className="actions">
@@ -301,20 +309,23 @@ function RoomScreen({ room, uid, name, chat, now }: ScreenProps) {
   );
 
   return (
-    <div className={`app room${kind === 'chess' ? ' chess' : ''}${focus ? ' focus' : ''}${playing ? '' : ' waiting'}`}>
-      <header>
-        <button className="link" onClick={leave}>
-          ← Rời phòng
+    <div data-game={kind} className={`app room${kind === 'chess' ? ' chess' : ''}${focus ? ' focus' : ''}${playing ? '' : ' waiting'}`}>
+      <TopBar
+        back="Rời phòng"
+        onBack={leave}
+        title={
+          <>
+            <span className="room-word">Phòng </span>
+            <span className="room-code">{code}</span>
+          </>
+        }
+        sub={settingsText(settings)}
+        guide={<Guide className="tool wide" />}
+      >
+        <button className="tool wide invite" onClick={copyLink} aria-label="Chép link mời" title="Chép link mời">
+          <Icon name="link" /> <span className={copied ? '' : 'invite-text'}>{copied ? 'Đã chép' : 'Chép link mời'}</span>
         </button>
-        <h1>
-          Phòng <span className="room-code">{code}</span>
-        </h1>
-        <button className="copy" onClick={copyLink}>
-          {copied ? 'Đã chép link!' : 'Sao chép link mời'}
-        </button>
-        <span className="subtitle">{settingsText(settings)}</span>
-        <Guide className="link guide-link" />
-      </header>
+      </TopBar>
 
       <div className="focus-bar">
         {statusBox}
@@ -366,11 +377,10 @@ function RoomScreen({ room, uid, name, chat, now }: ScreenProps) {
           )}
 
           <div className="actions">
-            <button onClick={() => setManualFlip((f) => !f)}>Lật bàn cờ</button>
-            <SoundToggle />
+            <button onClick={() => setManualFlip((f) => !f)}><Icon name="flip" size={18} /> Lật bàn</button>
             {playing && (
               <button onClick={() => setFocus(true)} title="Ẩn bảng bên, phóng to bàn cờ">
-                Chế độ tập trung
+                <Icon name="expand" size={18} /> Tập trung
               </button>
             )}
           </div>

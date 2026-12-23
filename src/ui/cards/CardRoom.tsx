@@ -2,13 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import type { ChatMessage, Room } from '../../online/room';
 import { leaveRoom } from '../../online/room';
 import { cardAction, parseCardTable } from '../../cards/online';
-import { CARD_GAMES, RECONNECT_MS, due, handIdx, inHand, seatOf, standUp } from '../../cards/table';
+import { RECONNECT_MS, due, handIdx, inHand, seatOf, standUp } from '../../cards/table';
 import { CardError, cryptoRng } from '../../cards/cards';
 import type { CardKind } from '../../cards/types';
 import { Chat } from '../Chat';
-import { Modal, SoundToggle } from '../shared';
+import { Modal } from '../shared';
 import { CardTableView, Change } from './CardTableView';
-import { CARD_TEXT } from './CardHome';
+import { Icon } from '../icons';
+import { GAME_INFO } from '../Lobby';
+import { TopBar } from '../TopBar';
+import { LogPanel } from './LogPanel';
 import { CardGuideButton } from './CardGuide';
 
 interface Props {
@@ -89,36 +92,33 @@ export function CardRoomScreen({ room, uid, name, chat, now, onLeave }: Props) {
     return Math.max(0, RECONNECT_MS - (now - m.lastSeen));
   };
 
-  const def = CARD_GAMES[kind];
   const people = Object.entries(members).filter(([, m]) => m.online);
 
   return (
-    <div className="app room cards-app">
-      <header>
-        <button className="link" onClick={leave}>
-          ← Rời phòng
+    <div className="app room cards-app" data-game={kind}>
+      <TopBar
+        back="Rời phòng"
+        onBack={leave}
+        title={
+          <>
+            <span className="room-word">Phòng </span>
+            <span className="room-code">{code}</span>
+          </>
+        }
+        sub={`${GAME_INFO[kind].name} · ${room.settings.perMoveMs / 1000} giây mỗi lượt`}
+        guide={<CardGuideButton kind={kind} className="tool wide" />}
+      >
+        <button className="tool wide invite" onClick={copyLink} aria-label="Chép link mời" title="Chép link mời">
+          <Icon name="link" /> <span className={copied ? '' : 'invite-text'}>{copied ? 'Đã chép' : 'Chép link mời'}</span>
         </button>
-        <h1>
-          Phòng <span className="room-code">{code}</span>
-        </h1>
-        <button className="copy" onClick={copyLink}>
-          {copied ? 'Đã chép link!' : 'Sao chép link mời'}
-        </button>
-        <span className="subtitle">
-          {CARD_TEXT[kind].title.replace(' Online', '')} · {room.settings.perMoveMs / 1000} giây mỗi lượt · tối đa {def.maxPlayers} người
-        </span>
-        <CardGuideButton kind={kind} className="link guide-link" />
-      </header>
+      </TopBar>
       <main>
         <section className="felt-area">
-          {error && <p className="error">{error}</p>}
+          {error && <p className="error toast">{error}</p>}
           <CardTableView table={table} me={uid} myName={name} now={now} send={send} away={away} />
         </section>
         <aside className="panel">
-          {seatOf(table, uid) < 0 && <p className="note">Bạn đang xem. Bấm "Ngồi vào" ở ghế trống để chơi từ ván sau.</p>}
-          <div className="actions">
-            <SoundToggle />
-          </div>
+          <LogPanel log={table.log} />
           <div className="members">
             <h3>Trong phòng ({people.length})</h3>
             <ul>
