@@ -18,8 +18,10 @@ import {
   playChessMove,
   undoChess,
 } from '../../chess/engine';
+import { Icon } from '../icons';
+import { TopBar } from '../TopBar';
 import { navigate } from '../nav';
-import { FOCUS_KEY, GameOverDialog, SoundToggle, useStoredFlag } from '../shared';
+import { FOCUS_KEY, GameOverDialog, useStoredFlag } from '../shared';
 import { useMoveSounds } from '../sounds';
 import { ChessBoard } from './ChessBoard';
 import { ChessGuideButton } from './ChessGuide';
@@ -137,20 +139,13 @@ export function ChessApp() {
   const resultKey = game.result ? `${game.history.length}-${game.result.reason}` : null;
 
   return (
-    <div className={`app chess${focus ? ' focus' : ''}`}>
-      <header>
-        <button className="link" onClick={() => navigate({ page: 'lobby', game: 'chess' })}>
-          ← Cờ vua
-        </button>
-        <h1>Cờ Vua</h1>
-        <span className="subtitle">Chơi hai người trên cùng một máy</span>
-        <ChessGuideButton className="link guide-link" />
-      </header>
+    <div data-game="chess" className={`app chess${focus ? ' focus' : ''}`}>
+      <TopBar back="Sảnh cờ vua" onBack={() => navigate({ page: 'lobby', game: 'chess' })} title="Cờ Vua" sub="Hai người trên cùng một máy" guide={<ChessGuideButton className="tool wide" />} />
 
       <div className="focus-bar">
         {statusBox}
         <button onClick={undo} disabled={!canUndo}>
-          ↶ Đi lại
+          <Icon name="undo" size={18} /> Đi lại
         </button>
         <button className="exit-focus" onClick={() => setFocus(false)}>
           Thoát chế độ tập trung
@@ -194,27 +189,24 @@ export function ChessApp() {
             <>
               <div className="actions">
                 <button onClick={undo} disabled={!canUndo} title="Bỏ nước vừa đi">
-                  ↶ Đi lại
+                  <Icon name="undo" size={18} /> Đi lại
                 </button>
-                <button onClick={() => (game.history.length === 0 || game.result ? startNew() : setPending('new'))}>Ván mới</button>
-                <button onClick={() => setFlipped((f) => !f)}>Lật bàn cờ</button>
+                <button onClick={() => (game.history.length === 0 || game.result ? startNew() : setPending('new'))}><Icon name="plus" size={18} /> Ván mới</button>
+                <button onClick={() => setFlipped((f) => !f)}><Icon name="flip" size={18} /> Lật bàn</button>
+                <button onClick={() => setFocus(true)} title="Ẩn bảng bên, phóng to bàn cờ">
+              <Icon name="expand" size={18} /> Tập trung
+            </button>
               </div>
               {!game.result && (
                 <div className="actions">
-                  <button onClick={() => setPending('draw')}>{me} cầu hòa</button>
+                  <button onClick={() => setPending('draw')}><Icon name="hands" size={18} /> Cầu hòa</button>
                   <button className="danger" onClick={() => setPending('resign')}>
-                    {me} xin thua
+                    <Icon name="flag" size={18} /> Xin thua
                   </button>
                 </div>
               )}
             </>
           )}
-          <div className="actions">
-            <SoundToggle />
-            <button onClick={() => setFocus(true)} title="Ẩn bảng bên, phóng to bàn cờ">
-              Chế độ tập trung
-            </button>
-          </div>
         </aside>
       </main>
 
@@ -225,7 +217,7 @@ export function ChessApp() {
           <button className="primary" onClick={startNew}>
             Ván mới
           </button>
-          {canUndo && <button onClick={undo}>↶ Đi lại</button>}
+          {canUndo && <button onClick={undo}><Icon name="undo" size={18} /> Đi lại</button>}
           <button onClick={() => setDismissed(resultKey)}>Đóng</button>
         </GameOverDialog>
       )}

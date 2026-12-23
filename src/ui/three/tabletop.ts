@@ -367,19 +367,20 @@ export class Tabletop implements TableControls {
     const l = full ? i.l : 0;
     const r = full ? i.r : 0;
     const top = t + padT;
-    const w = Math.max(120, W - l - r);
+    const padX = full ? parseFloat(cs.getPropertyValue('--pad-x')) || 0 : 0;
+    const w = Math.max(120, W - l - r - 2 * padX);
     const h = Math.max(120, H - top - b - padB);
-    return { W, H, x: l, y: top, w, h };
+    return { W, H, x: l + padX, y: top, w, h, pad: { x: padX, t: padT, b: padB } };
   }
 
-  /** Điểm (toạ độ màn hình chuẩn hoá -1..1 của cả khung) ở mép dưới vùng trống, giữa theo chiều ngang. */
+  /** Vùng trống giữa các thanh công cụ (kể cả phần chừa quanh bàn), theo toạ độ màn hình chuẩn hoá -1..1. */
   safeNdc() {
     const s = this.safeRect();
     return {
-      left: (s.x / s.W) * 2 - 1,
-      right: ((s.x + s.w) / s.W) * 2 - 1,
-      top: 1 - (s.y / s.H) * 2,
-      bottom: 1 - ((s.y + s.h) / s.H) * 2,
+      left: ((s.x - s.pad.x) / s.W) * 2 - 1,
+      right: ((s.x + s.w + s.pad.x) / s.W) * 2 - 1,
+      top: 1 - ((s.y - s.pad.t) / s.H) * 2,
+      bottom: 1 - ((s.y + s.h + s.pad.b) / s.H) * 2,
     };
   }
 

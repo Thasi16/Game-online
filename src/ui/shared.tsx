@@ -1,5 +1,6 @@
 import { ReactNode, useEffect, useState } from 'react';
 import { GameResult, Piece, RepetitionWarning, Side, opposite } from '../engine';
+import { Icon } from './icons';
 import { PIECE_ORDER, pieceLabel } from './pieces';
 import { useMuted } from './sounds';
 
@@ -85,7 +86,7 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
     <div className="modal-backdrop" onClick={onClose}>
       <div className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <button className="modal-close" onClick={onClose} aria-label="Đóng">
-          ×
+          <Icon name="close" />
         </button>
         <h2>{title}</h2>
         {children}
@@ -122,11 +123,12 @@ export function GameOverDialog({
   );
 }
 
-export function SoundToggle() {
+export function SoundButton() {
   const [muted, setMuted] = useMuted();
+  const text = muted ? 'Bật âm thanh' : 'Tắt âm thanh';
   return (
-    <button onClick={() => setMuted(!muted)} title={muted ? 'Bật âm thanh' : 'Tắt âm thanh'} aria-pressed={!muted}>
-      {muted ? '🔇 Âm thanh: tắt' : '🔊 Âm thanh: bật'}
+    <button className="tool" onClick={() => setMuted(!muted)} title={text} aria-label={text}>
+      <Icon name={muted ? 'mute' : 'sound'} />
     </button>
   );
 }

@@ -27,6 +27,8 @@ export interface PkPlayer {
   acted: boolean;
   /** Hành động gần nhất (để hiển thị). */
   last?: string;
+  /** `last` là của vòng cược trước (hiện mờ đi, tới khi người đó hành động lại). */
+  stale?: boolean;
   /** Lật bài khi so bài. */
   shown?: boolean;
 }
@@ -135,7 +137,7 @@ function moveOn(s: PkState): void {
     s.street = 'river';
     deal(1);
   } else return finish(s);
-  for (const p of s.players) if (!p.folded && !p.allIn) p.last = undefined;
+  for (const p of s.players) if (!p.folded && !p.allIn) p.stale = true;
   if (actors < 2) return moveOn(s); // không ai còn cược được nữa: chia tiếp tới cuối
   s.turn = nextIdx(s, s.button, canAct);
 }
@@ -247,6 +249,7 @@ function apply(s0: PkState, idx: number, a: PkAction): PkState {
     p.last = p.allIn ? 'Tất tay' : s0.currentBet === 0 ? `Cược ${p.bet}` : `Tố ${p.bet}`;
   }
   p.acted = true;
+  p.stale = false;
   moveOn(s);
   return s;
 }

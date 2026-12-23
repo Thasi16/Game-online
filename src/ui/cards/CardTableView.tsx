@@ -1,27 +1,15 @@
 import { ReactNode, Suspense, lazy, useEffect, useMemo, useState } from 'react';
-import { Card } from '../../cards/cards';
-import { BJ_MAX_BET, BJ_MIN_BET, BjState, bjOptions, handValue, isBlackjack } from '../../cards/blackjack';
+import { Card, cryptoRng } from '../../cards/cards';
+import { BJ_MAX_BET, BJ_MIN_BET, BjState, bjOptions } from '../../cards/blackjack';
 import { PkState, pkOptions } from '../../cards/poker';
-import { COMBO_NAME, SamState, checkPlay, nextHasOne, sortSam } from '../../cards/sam';
-import {
-  CARD_GAMES,
-  CardTable,
-  addBot,
-  act,
-  canStart,
-  handIdx,
-  inHand,
-  removeBot,
-  seatOf,
-  sitDown,
-  standUp,
-  startHand,
-  turnDeadline,
-} from '../../cards/table';
-import { cryptoRng } from '../../cards/cards';
-import { CardRow, PlayingCard } from './PlayingCard';
+import { SamState, checkPlay, nextHasOne } from '../../cards/sam';
+import { CARD_GAMES, CardTable, addBot, act, canStart, handIdx, inHand, removeBot, seatOf, sitDown, standUp, startHand, turnDeadline } from '../../cards/table';
+import { Icon } from '../icons';
 import { playSound } from '../sounds';
-import { ViewToggle, use3D, useImmersive } from '../view3d';
+import { ViewControls, use3D, useImmersive } from '../view3d';
+import { LogText } from './LogPanel';
+import { HandModel, SeatModel, TableModel, seatAngle, tableModel } from './model';
+import { PlayingCard } from './PlayingCard';
 
 // Three.js chỉ tải khi bật 3D.
 const CardTable3D = lazy(() => import('./CardTable3D'));
@@ -36,12 +24,9 @@ interface Props {
   send: (fn: Change) => void;
   /** Người có tên trong phòng nhưng đang mất kết nối (online). */
   away?: (uid: string) => number | null;
-  /** Chơi một mình: không hiện nút ngồi/đứng của người khác. */
+  /** Chơi một mình: không có việc ngồi / đứng dậy. */
   local?: boolean;
 }
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type AnyPlayer = { id: string; name: string; chips: number; [k: string]: any };
 
 function secs(ms: number) {
   return Math.max(0, Math.ceil(ms / 1000));
@@ -56,148 +41,225 @@ export function CardTableView({ table, me, myName, now, send, away, local }: Pro
   const waiting: number[] = playing ? def.waiting(hand) : [];
   const myTurn = myIdx >= 0 && waiting.includes(myIdx);
   const deadline = turnDeadline(table);
-  const summary = hand && !playing ? def.summary(hand) : null;
+  const model = useMemo(() => tableModel(table, me), [table, me]);
+  const mine = model.seats.find((s) => s.me) ?? null;
 
   useTurnSound(myTurn, table.handNo);
   useTurnScroll(myTurn, table.handNo);
 
+  const [is3D] = use3D();
+  useImmersive(is3D);
+  // Sâm: các lá đang chọn dùng chung cho hàng bài trên tay và nút Đánh.
+  const [samSel, setSamSel] = useState<Card[]>([]);
   const doAct = (a: unknown) => send((t, n) => act(t, me, a, n, cryptoRng));
 
-  // Thứ tự ghế: mình ở dưới cùng, những người còn lại xếp theo chiều đánh.
-  const n = table.seats.length;
-  const base = mySeat >= 0 ? mySeat : 0;
-  const order = Array.from({ length: n }, (_, k) => (base + k) % n);
-  const bottom = mySeat >= 0 ? mySeat : -1;
-  // Đang có ván thì ẩn ghế trống cho gọn (người đang xem vẫn thấy để ngồi vào chờ ván sau).
-  const others = order.filter((i) => i !== bottom && (table.seats[i] || !playing || mySeat < 0));
+  const plate = (s: SeatModel) => (
+    <SeatPlate
+      s={s}
+      timer={s.turn && deadline && playing && !s.bot ? secs(Math.min(deadline - now, table.turnMs)) : null}
+      away={!s.bot && !!away && away(s.uid) !== null}
+      onRemove={s.bot && !playing ? () => send((t) => removeBot(t, s.seat)) : undefined}
+    />
+  );
+  const others = model.seats.map((s, k) => ({ s, k })).filter(({ s }) => !s.me);
 
-  const playerOf = (seat: number): AnyPlayer | null => {
-    const s = table.seats[seat];
-    if (!hand || !s) return null;
-    return (hand.players as AnyPlayer[]).find((p) => p.id === s.uid) ?? null;
-  };
+  const lastLog = table.log?.[table.log.length - 1];
+  const free = table.seats.findIndex((s) => !s);
 
-  const seatBox = (seat: number, big: boolean) => {
-    const s = table.seats[seat];
-    const p = playerOf(seat);
-    const idx = p ? (hand.players as AnyPlayer[]).indexOf(p) : -1;
-    const turn = idx >= 0 && waiting.includes(idx) && waiting.length === 1;
-    const awayMs = s && !s.bot && away ? away(s.uid) : null;
-    if (!s) {
-      return (
-        <div className="seat empty" key={seat}>
-          <span className="muted">Ghế trống</span>
-          <div className="seat-buttons">
-            {mySeat < 0 && !local && (
-              <button className="primary" onClick={() => send((t) => sitDown(t, seat, { uid: me, name: myName }))}>
-                Ngồi vào
-              </button>
-            )}
-            {(mySeat >= 0 || local) && <button onClick={() => send((t) => addBot(t, seat))}>+ Thêm máy</button>}
-          </div>
-        </div>
-      );
-    }
-    const chips = p && playing ? p.chips : table.chips[s.uid] ?? 0;
-    const delta = summary?.delta[s.uid];
-    return (
-      <div className={`seat${turn ? ' turn' : ''}${big ? ' me' : ''}${p?.folded ? ' folded' : ''}`} key={seat}>
-        <div className="seat-head">
-          <span className="seat-name">
-            {s.bot && '🤖 '}
-            {s.name}
-            {s.uid === me && ' (bạn)'}
-          </span>
-          <span className="chips" title="Tiền (chip ảo)">
-            {chips}
-          </span>
-        </div>
-        {p ? <SeatCards kind={table.kind} hand={hand} p={p} idx={idx} mine={s.uid === me} big={big} /> : <span className="muted small">{hand && playing ? 'Chờ ván sau' : 'Đang chờ'}</span>}
-        <div className="seat-foot">
-          {turn && deadline && !s.bot && <span className="timer">{secs(Math.min(deadline - now, table.turnMs))} giây</span>}
-          {turn && (!deadline || s.bot) && <span className="timer">{s.uid === me ? 'Đến lượt bạn' : 'Đang nghĩ…'}</span>}
-          {awayMs !== null && <span className="away">Mất kết nối</span>}
-          {delta !== undefined && <span className={`delta ${delta > 0 ? 'up' : delta < 0 ? 'down' : ''}`}>{delta > 0 ? `+${delta}` : delta}</span>}
-          {s.bot && !playing && (
-            <button className="link small" onClick={() => send((t) => removeBot(t, seat))}>
-              Bỏ máy
-            </button>
+  return (
+    <div className={`table-view kind-${table.kind}${is3D ? ' is-3d' : ''}${mine ? '' : ' watching'}`}>
+      {is3D ? (
+        <>
+          <Suspense fallback={<div className="board3d cards3d" />}>
+            <CardTable3D model={model} plates={others.map(({ s, k }) => ({ k, node: plate(s) }))} />
+          </Suspense>
+          <ViewControls />
+        </>
+      ) : (
+        <Stage model={model} others={others} plate={plate} />
+      )}
+      <div className={`myzone hud-bottom zone-${table.kind}`}>
+        {lastLog && (
+          <p className="ticker" aria-live="polite">
+            <LogText e={lastLog} />
+          </p>
+        )}
+        <div className="me-col">{mine ? plate(mine) : <p className="muted">Bạn đang xem</p>}</div>
+        {mine && mine.hands.some((h) => h.cards.length > 0) && <HandBar kind={table.kind} hands={mine.hands} win={model.win} handNo={table.handNo} samSel={samSel} setSamSel={setSamSel} />}
+        <div className="act-col">
+          {playing && myIdx >= 0 ? (
+            <Actions kind={table.kind} hand={hand} idx={myIdx} myTurn={myTurn} doAct={doAct} sel={samSel} setSel={setSamSel} />
+          ) : playing ? (
+            <p className="muted">{mine ? 'Bạn sẽ được chia bài ở ván sau.' : 'Ván đang diễn ra.'}</p>
+          ) : (
+            <Between table={table} mine={mine} nextIn={hand && deadline ? secs(deadline - now) : null} onStart={() => send((t, n) => startHand(t, n, cryptoRng))} />
+          )}
+          {!(playing && myIdx >= 0) && (
+            <div className="actions">
+              {mySeat < 0 && !local && free >= 0 && (
+                <button className="btn primary" onClick={() => send((t) => sitDown(t, t.seats.findIndex((x) => !x), { uid: me, name: myName }))}>
+                  Ngồi vào bàn
+                </button>
+              )}
+              {mySeat >= 0 && !playing && free >= 0 && (
+                <button className="btn" onClick={() => send((t) => addBot(t))}>
+                  <Icon name="plus" size={18} /> Thêm máy
+                </button>
+              )}
+              {mySeat >= 0 && !local && (
+                <button className="btn" onClick={() => send((t) => standUp(t, me))}>
+                  Đứng dậy
+                </button>
+              )}
+            </div>
           )}
         </div>
       </div>
-    );
-  };
-
-  const [is3D, set3D] = use3D();
-  useImmersive(is3D);
-  const startWhy = canStart(table);
-  const nextIn = !playing && hand && deadline ? secs(deadline - now) : null;
-
-  // Sâm: các lá đang chọn dùng chung cho hàng bài trên tay và nút Đánh.
-  const [samSel, setSamSel] = useState<Card[]>([]);
-
-  const summaryBox = summary && (
-    <div className="summary">
-      {summary.lines.map((l, i) => (
-        <div key={i}>{l}</div>
-      ))}
     </div>
   );
-  const startBox = !playing && (
-    <div className="actions center">
-      {!startWhy ? (
-        <button className="primary" onClick={() => send((t, n2) => startHand(t, n2, cryptoRng))}>
-          {hand ? 'Chia ván mới' : 'Bắt đầu chia bài'}
+}
+
+/** Giữa hai ván: kết quả của mình, vì sao, và nút chia ván mới. Nằm đúng chỗ khung nút nên bàn không đổi cỡ. */
+function Between({ table, mine, nextIn, onStart }: { table: CardTable; mine: SeatModel | null; nextIn: number | null; onStart: () => void }) {
+  const why = canStart(table);
+  const lines = table.hand ? (CARD_GAMES[table.kind].summary(table.hand)?.lines ?? []) : [];
+  const key = table.kind === 'poker' ? lines.filter((l) => / ăn |chia đều/.test(l)) : lines.slice(0, 1);
+  const d = mine?.delta;
+  return (
+    <div className="between">
+      {d != null && <p className={`outcome ${d > 0 ? 'up' : d < 0 ? 'down' : ''}`}>{d > 0 ? `Bạn thắng ${d} chip` : d < 0 ? `Bạn thua ${-d} chip` : 'Bạn hòa vốn'}</p>}
+      {key.map((l) => (
+        <p key={l} className="why">
+          {l}
+        </p>
+      ))}
+      {why ? (
+        <p className="why">{why}</p>
+      ) : (
+        <button className="btn primary big" onClick={onStart}>
+          {table.hand ? 'Chia ván mới' : 'Chia bài'}
           {nextIn !== null && ` (${nextIn})`}
         </button>
-      ) : (
-        <span className="note">{startWhy}</span>
       )}
     </div>
   );
-  const bottomPart = (
-    <>
-      {bottom >= 0 && <div className="seat-bottom">{seatBox(bottom, true)}</div>}
-      {myTurn && deadline && waiting.length > 1 && <div className="timer center-text">Còn {secs(Math.min(deadline - now, table.turnMs))} giây</div>}
-      {myIdx >= 0 && playing && <Actions kind={table.kind} hand={hand} idx={myIdx} myTurn={myTurn} doAct={doAct} sel={samSel} setSel={setSamSel} in3D={is3D} />}
-      {mySeat >= 0 && !(playing && myIdx >= 0) && !local && (
-        <div className="actions center">
-          <button onClick={() => send((t) => standUp(t, me))}>Đứng dậy (chỉ xem)</button>
+}
+
+/** Bảng tên một người: tên, chip, hành động gần nhất. Dùng cho cả bàn 2D và 3D. */
+function SeatPlate({ s, timer, away, onRemove }: { s: SeatModel; timer: number | null; away: boolean; onRemove?: () => void }) {
+  const cls = ['plate', s.turn && 'turn', s.folded && 'folded', s.tone, s.me && 'mine'].filter(Boolean).join(' ');
+  return (
+    <div className={cls}>
+      <span className="avatar" aria-hidden="true">
+        {s.bot ? <Icon name="bot" size={22} /> : s.name.trim().charAt(0).toUpperCase()}
+      </span>
+      <span className="plate-name">
+        {s.name}
+        {s.me && s.name !== 'Bạn' && ' (bạn)'}
+      </span>
+      <span className="chips" title="Chip ảo">
+        {s.chips}
+      </span>
+      <span className={`plate-note${s.stale ? ' stale' : ''}`}>
+        {away ? 'Mất kết nối' : s.turn ? (s.me ? 'Đến lượt bạn' : s.bot ? 'Đang nghĩ…' : 'Đang chọn…') : s.note || (s.delta === null ? 'Đang chờ' : '')}
+        {timer !== null && <b className="timer"> {timer} giây</b>}
+        {s.delta !== null && !s.me && <b className={`delta ${s.delta > 0 ? 'up' : s.delta < 0 ? 'down' : ''}`}>{s.delta > 0 ? `+${s.delta}` : s.delta}</b>}
+      </span>
+      {s.dealer && (
+        <span className="dealer-btn" title="Người chia (nút D)">
+          D
+        </span>
+      )}
+      {onRemove && (
+        <button className="remove" onClick={onRemove} aria-label={`Bỏ ${s.name}`} title={`Bỏ ${s.name}`}>
+          <Icon name="close" size={14} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Hand({ h, win, small }: { h: HandModel; win: Set<Card>; small?: boolean }) {
+  if (!h.cards.length) return null;
+  return (
+    <span className={`pc-row${h.cards.length > 3 ? ' tight' : ''}${h.cards[0] === null && h.cards.length > 2 ? ' backs' : ''}${h.active ? ' active' : ''}`}>
+      {h.cards.map((c, i) => (
+        <PlayingCard key={`${c}${i}`} card={c} small={small} win={!!c && win.has(c)} dim={!!c && win.size > 0 && !win.has(c)} />
+      ))}
+    </span>
+  );
+}
+
+/** Bàn 2D: hình bàn, các ghế quanh bàn, bài ở giữa. Điện thoại: ghế xếp thành hàng phía trên. */
+function Stage({ model, others, plate }: { model: TableModel; others: { s: SeatModel; k: number }[]; plate: (s: SeatModel) => ReactNode }) {
+  const bj = model.kind === 'blackjack';
+  const n = model.seats.length;
+  const pos = (k: number) => {
+    const a = seatAngle(model.kind, k, n);
+    return bj ? { left: `${50 + Math.cos(a) * 42}%`, top: `${6 + Math.sin(a) * 68}%` } : { left: `${50 + Math.cos(a) * 41}%`, top: `${50 + Math.sin(a) * 35}%` };
+  };
+  return (
+    <div className="stage">
+      <div className="felt-shape" aria-hidden="true" />
+      {model.dealer && (
+        <div className="dealer-spot">
+          <div className="plate house">
+            <span className="plate-name">Nhà cái</span>
+            <span className="plate-note">{model.dealer.note}</span>
+          </div>
+          <Hand h={{ cards: model.dealer.cards, note: '', tone: '', active: false }} win={model.win} />
         </div>
       )}
-    </>
-  );
-
-  if (is3D) {
-    // 3D toàn màn hình: cảnh phủ kín cửa sổ, ghế người khác thành dải trên cùng, phần của mình ở dưới.
-    return (
-      <div className={`felt kind-${table.kind} is-3d`}>
-        {/* Đang chơi thì tên, tiền, lượt đã có ngay trên bàn 3D; dải ghế chỉ hiện lúc chờ (để ngồi, thêm / bỏ máy). */}
-        {!playing && <div className="hud-top seats-top">{others.map((s) => seatBox(s, false))}</div>}
-        <ViewToggle is3D={is3D} onChange={set3D} />
-        <Suspense fallback={<div className="board3d cards3d" />}>
-          <CardTable3D table={table} me={me} />
-        </Suspense>
-        <div className="hud-bottom">
-          {summaryBox}
-          {startBox}
-          {myIdx >= 0 && hand && <HandBar kind={table.kind} hand={hand} idx={myIdx} handNo={table.handNo} samSel={samSel} setSamSel={setSamSel} />}
-          {bottomPart}
-        </div>
+      <div className="spots">
+        {others.map(({ s, k }) => (
+          <div key={s.uid} className="spot" style={pos(k)}>
+            {plate(s)}
+            <div className="spot-cards">
+              {s.hands.map((h, i) => (
+                <Hand key={i} h={h} win={model.win} small />
+              ))}
+            </div>
+            {s.bet > 0 && <span className="bet">Cược {s.bet}</span>}
+          </div>
+        ))}
       </div>
-    );
-  }
-
-  return (
-    <div className={`felt kind-${table.kind}`}>
-      <div className="seats-top">{others.map((s) => seatBox(s, false))}</div>
-      <div className="felt-center">
-        <ViewToggle is3D={is3D} onChange={set3D} />
-        <Center kind={table.kind} hand={hand} />
-        {summaryBox}
-        {startBox}
+      <div className="center">
+        {bj ? (
+          <p className="felt-print">
+            Blackjack ăn 3:2
+            <br />
+            Nhà cái dằn ở 17
+          </p>
+        ) : (
+          <>
+            {model.kind === 'poker' && model.centerLabel && (
+              <span className="pc-row">
+                {Array.from({ length: 5 }, (_, i) => {
+                  const c = model.center[i];
+                  return c ? <PlayingCard key={c} card={c} win={model.win.has(c)} dim={model.win.size > 0 && !model.win.has(c)} /> : <span key={i} className="pc slot" />;
+                })}
+              </span>
+            )}
+            {model.kind === 'sam' && model.center.length > 0 && (
+              <div className="pile">
+                {model.older.slice(-3).map((cs) => (
+                  <span key={cs.join()} className="pc-row old">
+                    {cs.map((c) => (
+                      <PlayingCard key={c} card={c} />
+                    ))}
+                  </span>
+                ))}
+                <span className="pc-row">
+                  {model.center.map((c) => (
+                    <PlayingCard key={c} card={c} />
+                  ))}
+                </span>
+              </div>
+            )}
+            <p className="center-label">{model.centerLabel || 'Chưa chia bài'}</p>
+          </>
+        )}
       </div>
-      {bottomPart}
     </div>
   );
 }
@@ -212,114 +274,14 @@ function useTurnSound(myTurn: boolean, handNo: number) {
 function useTurnScroll(myTurn: boolean, handNo: number) {
   useEffect(() => {
     if (!myTurn) return;
-    const seat = document.querySelector('.felt .seat.me');
-    const bar = document.querySelector('.felt .action-bar');
-    if (!seat || !bar) return;
-    const top = seat.getBoundingClientRect().top;
-    const bottom = bar.getBoundingClientRect().bottom;
+    const zone = document.querySelector('.myzone');
+    if (!zone) return;
+    const { top, bottom } = zone.getBoundingClientRect();
     if (top >= 0 && bottom <= innerHeight) return;
-    // Ưu tiên đáy khung nút nằm sát đáy màn hình, nhưng không đẩy khung bài của mình lên quá mép trên.
+    // Ưu tiên đáy khung nút nằm sát đáy màn hình, nhưng không đẩy bài của mình lên quá mép trên.
     const delta = Math.min(bottom - innerHeight + 8, top - 4);
     if (delta > 0) scrollBy({ top: delta, behavior: 'smooth' });
   }, [myTurn, handNo]);
-}
-
-/** Bài của một người ngồi. */
-function SeatCards({ kind, hand, p, idx, mine, big }: { kind: string; hand: AnyPlayer & object; p: AnyPlayer; idx: number; mine: boolean; big: boolean }) {
-  if (kind === 'poker') {
-    const s = hand as unknown as PkState;
-    const show = mine || p.shown;
-    return (
-      <div className="seat-cards">
-        {p.folded && !mine ? <span className="muted small">Đã bỏ bài</span> : show ? <CardRow cards={p.hole} small={!big} /> : <CardRow cards={[]} hidden={2} small />}
-        <div className="seat-status">
-          {s.button === idx && <span className="dealer-btn" title="Người chia (nút D)">D</span>}
-          {p.bet > 0 && !p.last?.endsWith(` ${p.bet}`) && <span className="bet">Cược {p.bet}</span>}
-          {p.last && <span className="last">{p.last}</span>}
-          {p.allIn && <span className="last allin">Tất tay</span>}
-        </div>
-      </div>
-    );
-  }
-  if (kind === 'blackjack') {
-    const s = hand as unknown as BjState;
-    if (s.phase === 'bet') return <div className="seat-cards">{p.bet > 0 ? <span className="bet">Cược {p.bet}</span> : <span className="muted small">Đang đặt cược…</span>}</div>;
-    return (
-      <div className="seat-cards bj-hands">
-        {(p.hands as BjState['players'][number]['hands']).map((h, k) => {
-          const v = handValue(h.cards).total;
-          const active = s.phase === 'play' && s.turn === idx && p.active === k && p.hands.length > 1;
-          return (
-            <div key={k} className={`bj-hand${active ? ' active' : ''}`}>
-              <CardRow cards={h.cards} small={!big} />
-              <div className="seat-status">
-                <span className="value">{isBlackjack(h) ? 'Blackjack' : v > 21 ? `${v} quắc` : v}</span>
-                <span className="bet">Cược {h.bet}</span>
-                {h.result && <span className={`last res-${h.result}`}>{{ win: 'Thắng', lose: 'Thua', push: 'Hòa', blackjack: 'Ăn 3:2' }[h.result]}</span>}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    );
-  }
-  // Sâm
-  const s = hand as unknown as SamState;
-  const count = (p.hand as Card[]).length;
-  return (
-    <div className="seat-cards">
-      {mine && big && s.phase !== 'done' ? null : s.phase === 'done' ? <CardRow cards={sortSam(p.hand)} small={!big} /> : <span className="sam-count"><PlayingCard small /> × {count}</span>}
-      <div className="seat-status">
-        {count === 1 && s.phase === 'play' && <span className="last allin">Báo 1!</span>}
-        {s.declarer === idx && <span className="last allin">Báo sâm</span>}
-        {p.last && <span className="last">{p.last}</span>}
-      </div>
-    </div>
-  );
-}
-
-/** Giữa bàn: bài chung (poker), bài nhà cái (blackjack), bộ đang nằm trên bàn (sâm). */
-function Center({ kind, hand }: { kind: string; hand: unknown }) {
-  if (!hand) return <div className="center-box muted">Chưa chia bài</div>;
-  if (kind === 'poker') {
-    const s = hand as PkState;
-    const pot = s.players.reduce((a, p) => a + p.total, 0);
-    return (
-      <div className="center-box">
-        <CardRow cards={s.board} hidden={5 - s.board.length} />
-        <div className="pot">Pot: {pot}</div>
-      </div>
-    );
-  }
-  if (kind === 'blackjack') {
-    const s = hand as BjState;
-    if (s.phase === 'bet') return <div className="center-box">Nhà cái chờ mọi người đặt cược</div>;
-    const shown = s.reveal ? s.dealer : s.dealer.slice(0, 1);
-    const v = handValue(shown).total;
-    return (
-      <div className="center-box">
-        <div className="muted small">Nhà cái</div>
-        <CardRow cards={shown} hidden={s.reveal ? 0 : 1} />
-        <div className="pot">{s.reveal ? (isBlackjack({ cards: s.dealer }) ? 'Blackjack' : v > 21 ? `${v} (quắc)` : `${v} điểm`) : `${v} + ?`}</div>
-      </div>
-    );
-  }
-  const s = hand as SamState;
-  if (s.phase === 'declare') return <div className="center-box">Ai muốn báo sâm?</div>;
-  return (
-    <div className="center-box">
-      {s.current ? (
-        <>
-          <CardRow cards={s.current.cards} />
-          <div className="muted small">
-            {COMBO_NAME[s.current.combo.type]} của {s.players[s.current.by].name}
-          </div>
-        </>
-      ) : s.phase === 'play' ? (
-        <div className="muted">{s.players[s.turn].name} đánh tự do</div>
-      ) : null}
-    </div>
-  );
 }
 
 interface ActionsProps {
@@ -330,13 +292,12 @@ interface ActionsProps {
   doAct: (a: unknown) => void;
   sel: Card[];
   setSel: (f: (cur: Card[]) => Card[]) => void;
-  in3D: boolean;
 }
 
-function Actions({ kind, hand, idx, myTurn, doAct, sel, setSel, in3D }: ActionsProps) {
+function Actions({ kind, hand, idx, myTurn, doAct, sel, setSel }: ActionsProps) {
   if (kind === 'poker') return <PokerActions s={hand as PkState} idx={idx} myTurn={myTurn} doAct={doAct} />;
   if (kind === 'blackjack') return <BlackjackActions s={hand as BjState} idx={idx} myTurn={myTurn} doAct={doAct} />;
-  return <SamActions s={hand as SamState} idx={idx} myTurn={myTurn} doAct={doAct} sel={sel} setSel={setSel} in3D={in3D} />;
+  return <SamActions s={hand as SamState} idx={idx} myTurn={myTurn} doAct={doAct} sel={sel} setSel={setSel} />;
 }
 
 function PokerActions({ s, idx, myTurn, doAct }: { s: PkState; idx: number; myTurn: boolean; doAct: (a: unknown) => void }) {
@@ -363,23 +324,23 @@ function PokerActions({ s, idx, myTurn, doAct }: { s: PkState; idx: number; myTu
     <div className={`action-bar${locked ? ' locked' : ''}`}>
       {o.canCall ? (
         <p className="to-call">
-          Có người cược: bạn phải bỏ thêm <b>{o.toCall}</b> chip để theo
+          Có người cược: bỏ thêm <b>{o.toCall}</b> chip để theo
         </p>
       ) : (
-        <p className="to-call free">Chưa ai cược thêm: được xem bài miễn phí</p>
+        <p className="to-call free">Chưa ai cược thêm: xem không mất chip</p>
       )}
       <div className="actions">
-        <button className="danger" disabled={locked} onClick={() => doAct({ t: 'fold' })}>
+        <button className="btn danger" disabled={locked} onClick={() => doAct({ t: 'fold' })}>
           Bỏ bài
         </button>
         {o.canCheck && (
-          <button disabled={locked} onClick={() => doAct({ t: 'check' })}>
-            Xem (không mất chip)
+          <button className="btn primary" disabled={locked} onClick={() => doAct({ t: 'check' })}>
+            Xem
           </button>
         )}
         {o.canCall && (
-          <button className="primary call" disabled={locked} onClick={() => doAct({ t: 'call' })}>
-            Theo: trả {o.toCall} chip
+          <button className="btn primary call" disabled={locked} onClick={() => doAct({ t: 'call' })}>
+            Theo {o.toCall}
           </button>
         )}
       </div>
@@ -391,12 +352,12 @@ function PokerActions({ s, idx, myTurn, doAct }: { s: PkState; idx: number; myTu
           <input type="range" min={o.minTo} max={o.maxTo} step={1} value={to} onChange={(e) => setTo(Number(e.target.value))} aria-label={`Mức ${verb.toLowerCase()}`} aria-valuetext={String(to)} />
           <div className="actions">
             {quick.map(([l, v]) => (
-              <button key={l} onClick={() => setTo(clamp(v))}>
+              <button key={l} className="btn small" onClick={() => setTo(clamp(v))}>
                 {l}
               </button>
             ))}
-            <button onClick={() => setTo(o.maxTo)}>Tất tay</button>
-            <button className="primary" disabled={locked} onClick={() => doAct({ t: 'raise', to })}>
+            <button className="btn small" onClick={() => setTo(o.maxTo)}>Tất tay</button>
+            <button className="btn" disabled={locked} onClick={() => doAct({ t: 'raise', to })}>
               {to >= o.maxTo ? `Tất tay ${o.maxTo}` : `${verb} ${to}`}
             </button>
           </div>
@@ -417,12 +378,12 @@ function BlackjackActions({ s, idx, myTurn, doAct }: { s: BjState; idx: number; 
       <div className="action-bar">
         <div className="actions">
           {[10, 25, 50, 100, 200].filter((v) => v <= max).map((v) => (
-            <button key={v} className={`chip-btn${bet === v ? ' on' : ''}`} onClick={() => setBet(v)}>
+            <button key={v} className={`btn chip-btn${bet === v ? ' on' : ''}`} onClick={() => setBet(v)}>
               {v}
             </button>
           ))}
           <input className="bet-input" type="number" min={BJ_MIN_BET} max={max} value={bet} onChange={(e) => setBet(Number(e.target.value))} aria-label="Tiền cược" />
-          <button className="primary" disabled={!betOk} onClick={() => doAct({ t: 'bet', amount: bet })}>
+          <button className="btn primary" disabled={!betOk} onClick={() => doAct({ t: 'bet', amount: bet })}>
             Đặt cược {betOk ? bet : ''}
           </button>
         </div>
@@ -437,133 +398,100 @@ function BlackjackActions({ s, idx, myTurn, doAct }: { s: BjState; idx: number; 
   return (
     <div className="action-bar">
       <div className="actions">
-        <button className="primary" onClick={() => doAct({ t: 'hit' })}>
+        <button className="btn primary big" onClick={() => doAct({ t: 'hit' })}>
           Rút thêm
         </button>
-        <button onClick={() => doAct({ t: 'stand' })}>Dằn (dừng)</button>
-        {o.double && <button onClick={() => doAct({ t: 'double' })}>Gấp đôi</button>}
-        {o.split && <button onClick={() => doAct({ t: 'split' })}>Tách bài</button>}
+        <button className="btn big" onClick={() => doAct({ t: 'stand' })}>Dằn</button>
+        {o.double && <button className="btn big" onClick={() => doAct({ t: 'double' })}>Gấp đôi</button>}
+        {o.split && <button className="btn big" onClick={() => doAct({ t: 'split' })}>Tách bài</button>}
       </div>
     </div>
   );
 }
 
-function SamActions({ s, idx, myTurn, doAct, sel, setSel, in3D }: { s: SamState; idx: number; myTurn: boolean; doAct: (a: unknown) => void; sel: Card[]; setSel: (f: (cur: Card[]) => Card[]) => void; in3D: boolean }) {
+function SamActions({ s, idx, myTurn, doAct, sel, setSel }: { s: SamState; idx: number; myTurn: boolean; doAct: (a: unknown) => void; sel: Card[]; setSel: (f: (cur: Card[]) => Card[]) => void }) {
   const p = s.players[idx];
   const handKey = p.hand.join();
   useEffect(() => setSel((cur) => cur.filter((c) => p.hand.includes(c))), [handKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const why = useMemo(() => (sel.length ? checkPlay(s, idx, sel) : null), [s, idx, sel]);
-  const toggle = (c: Card) => setSel((cur) => (cur.includes(c) ? cur.filter((x) => x !== c) : [...cur, c]));
-  // Trong 3D bài trên tay đã có ở hàng bài phía trên khung nút nên không vẽ lại ở đây.
-  const cards = in3D ? (
-    <p className="muted small">{myTurn && s.phase === 'play' ? 'Bấm các lá muốn đánh rồi bấm Đánh.' : 'Có thể bấm chọn lá trước khi tới lượt.'}</p>
-  ) : (
-    <div className="my-hand">
-      {sortSam(p.hand).map((c) => (
-        <PlayingCard key={c} card={c} selected={sel.includes(c)} onClick={() => toggle(c)} />
-      ))}
-    </div>
-  );
   if (s.phase === 'declare') {
-    const answered = s.answered[idx];
+    if (s.answered[idx]) return <div className="action-bar muted">Chờ mọi người quyết định báo sâm…</div>;
     return (
       <div className="action-bar">
-        {cards}
-        {answered ? (
-          <p className="muted">Chờ mọi người quyết định báo sâm…</p>
-        ) : (
-          <div className="actions">
-            <button onClick={() => doAct({ t: 'declare', yes: true })}>Báo sâm</button>
-            <button className="primary" onClick={() => doAct({ t: 'declare', yes: false })}>
-              Không báo, chơi thường
-            </button>
-          </div>
-        )}
+        <p>Báo sâm là hứa đánh hết bài mà không ai chặn được.</p>
+        <div className="actions">
+          <button className="btn" onClick={() => doAct({ t: 'declare', yes: true })}>
+            Báo sâm
+          </button>
+          <button className="btn primary" onClick={() => doAct({ t: 'declare', yes: false })}>
+            Không báo
+          </button>
+        </div>
       </div>
     );
   }
+  if (!myTurn) return <div className="action-bar muted">{p.passed ? 'Bạn đã bỏ lượt vòng này.' : 'Chờ người khác. Có thể chọn sẵn lá.'}</div>;
   return (
     <div className="action-bar">
-      {cards}
-      {myTurn ? (
-        <>
-          {nextHasOne(s, idx) && <p className="warn">Người sau báo 1: nếu đánh lá lẻ thì phải đánh lá lớn nhất.</p>}
-          {why && <p className="muted small">{why}</p>}
-          <div className="actions">
-            <button className="primary" disabled={!sel.length || !!why} onClick={() => { doAct({ t: 'play', cards: sel }); setSel(() => []); }}>
-              Đánh
-            </button>
-            {s.current && (
-              <button
-                onClick={() => {
-                  doAct({ t: 'pass' });
-                  setSel(() => []);
-                }}
-              >
-                Bỏ lượt
-              </button>
-            )}
-            {sel.length > 0 && <button onClick={() => setSel(() => [])}>Bỏ chọn</button>}
-          </div>
-        </>
-      ) : (
-        <p className="muted">{p.passed ? 'Bạn đã bỏ lượt vòng này.' : 'Chờ người khác…'}</p>
-      )}
+      <p className={nextHasOne(s, idx) ? 'warn' : ''}>
+        {nextHasOne(s, idx) ? 'Người sau báo 1: đánh lá lẻ thì phải là lá lớn nhất.' : (why ?? (sel.length ? 'Bộ này đánh được.' : s.current ? 'Chọn bộ lớn hơn để chặn, hoặc bỏ lượt.' : 'Bạn được đánh bộ nào cũng được.'))}
+      </p>
+      <div className="actions">
+        <button
+          className="btn primary big"
+          disabled={!sel.length || !!why}
+          onClick={() => {
+            doAct({ t: 'play', cards: sel });
+            setSel(() => []);
+          }}
+        >
+          Đánh{sel.length > 1 ? ` ${sel.length} lá` : ''}
+        </button>
+        {s.current && (
+          <button
+            className="btn big"
+            onClick={() => {
+              doAct({ t: 'pass' });
+              setSel(() => []);
+            }}
+          >
+            Bỏ lượt
+          </button>
+        )}
+        {sel.length > 0 && (
+          <button className="btn big" onClick={() => setSel(() => [])}>
+            Bỏ chọn
+          </button>
+        )}
+      </div>
     </div>
   );
 }
 
 /**
- * Bài trên tay ở chế độ 3D: lớp 2D cố định ở đáy màn hình, to và dễ bấm, không phụ thuộc góc camera.
- * Rê chuột / chạm thì lá sáng lên; bấm để chọn (lá sáng hơn, to hơn, nhô lên), bấm lại để bỏ chọn.
+ * Bài trên tay: hàng lá to ở đáy màn hình, dùng cho cả 2D và 3D nên không phụ thuộc góc camera.
+ * Bấm để chọn (lá nhô lên), bấm lại để bỏ chọn.
  * Sâm: các lá chọn là bộ sẽ đánh. Poker, Blackjack: chọn chỉ để đánh dấu cho dễ nhìn.
  */
-function HandBar({ kind, hand, idx, handNo, samSel, setSamSel }: { kind: string; hand: unknown; idx: number; handNo: number; samSel: Card[]; setSamSel: (f: (cur: Card[]) => Card[]) => void }) {
+function HandBar({ kind, hands, win, handNo, samSel, setSamSel }: { kind: string; hands: HandModel[]; win: Set<Card>; handNo: number; samSel: Card[]; setSamSel: (f: (cur: Card[]) => Card[]) => void }) {
   const [mark, setMark] = useState<Card[]>([]);
   useEffect(() => setMark([]), [handNo]);
-  let groups: { cards: Card[]; note?: string; active?: boolean }[] = [];
-  if (kind === 'poker') {
-    const p = (hand as PkState).players[idx];
-    groups = [{ cards: p.hole, note: p.folded ? 'Đã bỏ bài' : undefined }];
-  } else if (kind === 'blackjack') {
-    const s = hand as BjState;
-    const p = s.players[idx];
-    if (s.phase !== 'bet')
-      groups = p.hands.map((h, k) => {
-        const v = handValue(h.cards).total;
-        return {
-          cards: h.cards,
-          note: isBlackjack(h) ? 'Blackjack' : v > 21 ? `${v} quắc` : `${v} điểm`,
-          active: s.phase === 'play' && s.turn === idx && p.active === k && p.hands.length > 1,
-        };
-      });
-  } else {
-    groups = [{ cards: sortSam((hand as SamState).players[idx].hand) }];
-  }
   const sam = kind === 'sam';
   const sel = sam ? samSel : mark;
-  const toggle = (c: Card) => {
-    const f = (cur: Card[]) => (cur.includes(c) ? cur.filter((x) => x !== c) : [...cur, c]);
-    if (sam) setSamSel(f);
-    else setMark(f);
-  };
-  if (!groups.some((g) => g.cards.length)) return null;
+  const toggle = (c: Card) => (sam ? setSamSel : setMark)((cur: Card[]) => (cur.includes(c) ? cur.filter((x) => x !== c) : [...cur, c]));
+  const most = Math.max(...hands.map((h) => h.cards.length));
   return (
-    <div className={`hand-bar${groups.some((g) => g.cards.length > 7) ? ' many' : groups.every((g) => g.cards.length <= 3) ? ' few' : ''}`} role="group" aria-label="Bài trên tay của bạn">
-      {groups.map((g, k) => (
-        <div key={k} className={`hand-group${g.active ? ' active' : ''}`}>
+    <div className={`hand-bar${most > 5 ? ' many' : ''}${hands.length > 1 ? ' two' : ''}`} role="group" aria-label="Bài trên tay của bạn">
+      {hands.map((h, k) => (
+        <div key={k} className={`hand-group${h.active ? ' active' : ''}`}>
           <div className="hand-cards">
-            {g.cards.map((c) => (
-              <PlayingCard key={c} card={c} selected={sel.includes(c)} onClick={() => toggle(c)} />
+            {(h.cards as Card[]).map((c, i) => (
+              <PlayingCard key={c + i} card={c} selected={sel.includes(c)} win={win.has(c)} onClick={() => toggle(c)} />
             ))}
           </div>
-          {g.note && <div className="hand-note">{g.note}</div>}
+          {h.note && <div className={`hand-note ${h.tone}`}>{h.note}</div>}
         </div>
       ))}
     </div>
   );
-}
-
-export function GameIcon({ children }: { children: ReactNode }) {
-  return <span className="game-icon cards" aria-hidden="true">{children}</span>;
 }

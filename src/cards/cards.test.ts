@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { seededRng } from './cards';
+import { cardLabel, seededRng } from './cards';
 import { describeHand, evaluate } from './pokerEval';
 import { handValue, blackjack, BjState } from './blackjack';
 import { beats, parseCombo, instantWin, sam, SamState, checkPlay, allCombos } from './sam';
 import { poker, PkState, PkAction, BIG_BLIND } from './poker';
+import { LOG_MAX } from './log';
 import { addBot, act, due, newCardTable, sitDown, startHand, CARD_GAMES, inHand } from './table';
 import type { CardKind } from './types';
 
@@ -182,5 +183,63 @@ describe('blackjack hand', () => {
     while (s.phase === 'play' && guard++ < 20) s = blackjack.apply(s, 0, { t: 'stand' }, seededRng(1)) as BjState;
     expect(s.phase).toBe('done');
     expect([900, 1000, 1100, 1150]).toContain(s.players[0].chips);
+  });
+});
+
+/** Cho máy đánh hết một ván, gọi `each` sau mỗi bước. */
+function playHand(kind: CardKind, bots: number, seed: number, each: (t: ReturnType<typeof newCardTable>) => void) {
+  const rng = seededRng(seed);
+  const def = CARD_GAMES[kind];
+  let t = sitDown(newCardTable(kind, 0), 0, { uid: 'me', name: 'Tôi' });
+  for (let i = 1; i < bots; i++) t = addBot(t);
+  let now = 1000;
+  t = startHand(t, now, rng);
+  each(t);
+  for (let k = 0; k < 2000 && inHand(t); k++) {
+    now += 1000;
+    const me = t.hand.players.findIndex((p: { id: string }) => p.id === 'me');
+    if (def.waiting(t.hand).includes(me)) t = act(t, 'me', def.bot(t.hand, me, rng), now, rng);
+    else t = due(t, null, now, rng) ?? t;
+    each(t);
+  }
+  return t;
+}
+
+describe('nhật ký ván', () => {
+  it('ghi từng hành động và kết quả cuối ván', () => {
+    for (const kind of ['poker', 'blackjack', 'sam'] as CardKind[]) {
+      const t = playHand(kind, 4, 3, () => {});
+      expect(inHand(t)).toBe(false);
+      expect(t.log!.some((l) => l.who === 'Máy 1')).toBe(true);
+      expect(t.log!.at(-1)!.end).toBe(true);
+      expect(t.log!.length).toBeLessThanOrEqual(LOG_MAX);
+    }
+  });
+  it('poker: không lộ bài úp khi ván đang chơi', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      playHand('poker', 5, seed, (t) => {
+        if (!inHand(t)) return;
+        const hole = (t.hand as PkState).players.flatMap((p) => p.hole).map(cardLabel);
+        const text = (t.log ?? []).map((l) => l.text).join(' ').split(/\s+/);
+        for (const c of hole) expect(text).not.toContain(c);
+      });
+    }
+  });
+});
+
+describe('sâm: các bộ đã đánh trong vòng', () => {
+  it('bộ cuối chồng bài là bộ đang phải chặn, hết vòng thì dọn', () => {
+    let longest = 0;
+    for (let seed = 1; seed <= 10; seed++) {
+      playHand('sam', 3, seed, (t) => {
+        const s = t.hand as SamState;
+        const pile = s.pile ?? [];
+        longest = Math.max(longest, pile.length);
+        if (!inHand(t)) return;
+        if (s.current) expect(pile.at(-1)!.cards).toEqual(s.current.cards);
+        else expect(pile).toEqual([]);
+      });
+    }
+    expect(longest).toBeGreaterThan(2);
   });
 });

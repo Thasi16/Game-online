@@ -122,6 +122,16 @@ export function createChessScene(container: HTMLElement, quality: Quality): Piec
         holder.position.y = THICK - 0.017392 * GLB_SCALE;
         t.scene.add(holder);
         if (procBoard) procBoard.visible = false;
+        // Mô hình không có toạ độ: phủ một lớp chữ a–h, 1–8 lên khung đá.
+        const c = document.createElement('canvas');
+        c.width = c.height = Math.round(BW * PX);
+        drawCoords(c.getContext('2d')!, c.width, '#f4ead2');
+        const tex = t.track(new THREE.CanvasTexture(c));
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = t.renderer.capabilities.getMaxAnisotropy();
+        const text = new THREE.Mesh(t.track(new THREE.PlaneGeometry(BW, BW).rotateX(-Math.PI / 2)), t.track(new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false })));
+        text.position.y = THICK + 0.02;
+        t.scene.add(text);
       }
       models = map;
     },
@@ -177,8 +187,10 @@ export function createChessScene(container: HTMLElement, quality: Quality): Piec
   }, quality);
 }
 
+/** Số điểm ảnh cho một ô khi vẽ mặt bàn. */
+const PX = 128;
+
 function boardCanvas(): HTMLCanvasElement {
-  const PX = 128;
   const c = document.createElement('canvas');
   c.width = c.height = Math.round(BW * PX);
   const g = c.getContext('2d')!;
@@ -203,20 +215,26 @@ function boardCanvas(): HTMLCanvasElement {
   g.lineWidth = 4;
   g.strokeRect(o - 2, o - 2, 8 * PX + 4, 8 * PX + 4);
 
-  // Toạ độ a–h, 1–8, quay về phía Trắng (phía dưới) và phía Đen (phía trên).
-  g.fillStyle = '#f0dcb8';
-  g.font = `600 ${PX * 0.24}px system-ui, sans-serif`;
+  drawCoords(g, c.width, '#f0dcb8');
+  return c;
+}
+
+/** Toạ độ a–h, 1–8 trên khung bàn, quay về phía Trắng (phía dưới) và phía Đen (phía trên). */
+function drawCoords(g: CanvasRenderingContext2D, size: number, color: string) {
+  const o = MARGIN * PX;
+  g.fillStyle = color;
+  g.font = `700 ${PX * 0.34}px system-ui, sans-serif`;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   const mid = (MARGIN * PX) / 2;
   for (let i = 0; i < 8; i++) {
     const file = 'abcdefgh'[i];
     const rank = String(8 - i);
-    g.fillText(file, o + (i + 0.5) * PX, c.height - mid);
+    g.fillText(file, o + (i + 0.5) * PX, size - mid);
     g.fillText(rank, mid, o + (i + 0.5) * PX);
     for (const [x, y, s] of [
       [o + (i + 0.5) * PX, mid, file],
-      [c.width - mid, o + (i + 0.5) * PX, rank],
+      [size - mid, o + (i + 0.5) * PX, rank],
     ] as const) {
       g.save();
       g.translate(x, y);
@@ -225,5 +243,4 @@ function boardCanvas(): HTMLCanvasElement {
       g.restore();
     }
   }
-  return c;
 }

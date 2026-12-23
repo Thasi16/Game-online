@@ -1,11 +1,22 @@
 import { useEffect, useState } from 'react';
+import { Icon } from './icons';
 
 const KEY = 'giao-dien:3d';
 const EVENT = 'giao-dien-3d';
 
+/**
+ * Bàn 3D chỉ dành cho máy tính (màn hình rộng, có chuột / bàn di). Điện thoại và máy tính bảng
+ * luôn dùng bản 2D, kể cả khi trước đó đã bật 3D trên cùng trình duyệt.
+ */
+const DESKTOP = '(min-width: 960px) and (min-height: 540px) and (hover: hover) and (pointer: fine)';
+
+export function can3D(): boolean {
+  return matchMedia(DESKTOP).matches && webglAvailable();
+}
+
 function read(): boolean {
   try {
-    return localStorage.getItem(KEY) === '1' && webglAvailable();
+    return localStorage.getItem(KEY) === '1' && can3D();
   } catch {
     return false;
   }
@@ -16,8 +27,13 @@ export function use3D(): [boolean, (v: boolean) => void] {
   const [on, setOn] = useState(read);
   useEffect(() => {
     const h = () => setOn(read());
+    const mq = matchMedia(DESKTOP);
     addEventListener(EVENT, h);
-    return () => removeEventListener(EVENT, h);
+    mq.addEventListener('change', h);
+    return () => {
+      removeEventListener(EVENT, h);
+      mq.removeEventListener('change', h);
+    };
   }, []);
   const set = (v: boolean) => {
     try {
@@ -191,54 +207,68 @@ function useFullscreen(): [boolean, () => void] | null {
   ];
 }
 
-/** Nút chuyển 2D/3D; ở chế độ 3D thêm nút góc nhìn, phóng to/thu nhỏ, mức đồ họa, toàn màn hình. */
-export function ViewToggle({ is3D, onChange }: { is3D: boolean; onChange: (v: boolean) => void }) {
+/** Nút chuyển 2D / 3D trên thanh đầu trang; không hiện trên điện thoại. */
+export function ViewSwitch() {
+  const [is3D, set3D] = use3D();
+  const [able, setAble] = useState(can3D);
+  useEffect(() => {
+    const mq = matchMedia(DESKTOP);
+    const h = () => setAble(can3D());
+    mq.addEventListener('change', h);
+    return () => mq.removeEventListener('change', h);
+  }, []);
+  if (!able) return null;
+  const go = (v: boolean) => {
+    if (!v && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    set3D(v);
+  };
+  return (
+    <div className="segment" role="group" aria-label="Kiểu bàn">
+      <button type="button" aria-pressed={!is3D} onClick={() => go(false)}>
+        2D
+      </button>
+      <button type="button" aria-pressed={is3D} onClick={() => go(true)}>
+        3D
+      </button>
+    </div>
+  );
+}
+
+/** Cột nút nổi bên phải cảnh 3D: góc nhìn, phóng to / thu nhỏ, mức đồ họa, toàn màn hình. */
+export function ViewControls() {
   const [quality, setQuality] = useQuality();
   const t = useActiveTable();
   const fs = useFullscreen();
-  if (!is3D && !webglAvailable()) return null;
+  if (!t) return null;
+  const view = t.views[t.view]?.name ?? '';
+  const gfx = quality === 'high' ? 'cao' : 'thấp';
   return (
-    <div className={`view-controls${is3D ? ' on' : ''}`}>
+    <div className="view-controls">
+      <button type="button" onClick={() => t.nextView()} title={`Góc nhìn: ${view} (bấm để đổi)`} aria-label={`Góc nhìn ${view}, bấm để đổi`}>
+        <Icon name="eye" />
+      </button>
+      <button type="button" onClick={() => t.zoomBy(0.8)} aria-label="Phóng to" title="Phóng to (hoặc lăn chuột)">
+        <Icon name="plus" />
+      </button>
+      <button type="button" onClick={() => t.zoomBy(1.25)} aria-label="Thu nhỏ" title="Thu nhỏ">
+        <Icon name="minus" />
+      </button>
+      <button type="button" onClick={() => t.resetView()} aria-label="Về góc nhìn ban đầu" title="Về góc nhìn ban đầu">
+        <Icon name="reset" />
+      </button>
       <button
         type="button"
-        className="view-toggle"
-        onClick={() => {
-          if (is3D && document.fullscreenElement) document.exitFullscreen().catch(() => {});
-          onChange(!is3D);
-        }}
-        title={is3D ? 'Chuyển về bàn 2D' : 'Xem bàn 3D'}
-        aria-label={is3D ? 'Chuyển về bàn 2D' : 'Chuyển sang bàn 3D'}
+        className={quality === 'high' ? 'on' : ''}
+        onClick={() => setQuality(quality === 'high' ? 'low' : 'high')}
+        title={`Đồ họa: ${gfx} (mức thấp nhẹ hơn cho máy yếu)`}
+        aria-label={`Đồ họa ${gfx}, bấm để đổi`}
       >
-        {is3D ? '2D' : '3D'}
+        <Icon name="spark" />
       </button>
-      {is3D && t && (
-        <>
-          <button type="button" onClick={() => t.nextView()} title={`Góc nhìn: ${t.views[t.view]?.name ?? ''} (bấm để đổi)`} aria-label={`Góc nhìn ${t.views[t.view]?.name ?? ''}, bấm để đổi`}>
-            👁 <span className="vc-label">{t.views[t.view]?.name ?? 'Góc nhìn'}</span>
-          </button>
-          <button type="button" onClick={() => t.zoomBy(0.8)} aria-label="Phóng to" title="Phóng to (hoặc lăn chuột, chụm hai ngón)">
-            ＋
-          </button>
-          <button type="button" onClick={() => t.zoomBy(1.25)} aria-label="Thu nhỏ" title="Thu nhỏ">
-            －
-          </button>
-          <button type="button" onClick={() => t.resetView()} aria-label="Về góc nhìn ban đầu" title="Về góc nhìn ban đầu">
-            ⟲
-          </button>
-          <button
-            type="button"
-            onClick={() => setQuality(quality === 'high' ? 'low' : 'high')}
-            title={`Đồ họa: ${quality === 'high' ? 'Cao' : 'Thấp'} (mức thấp nhẹ hơn cho máy yếu)`}
-            aria-label={`Đồ họa ${quality === 'high' ? 'cao' : 'thấp'}, bấm để đổi`}
-          >
-            ⚙ <span className="vc-label">Đồ họa: </span>{quality === 'high' ? 'Cao' : 'Thấp'}
-          </button>
-          {fs && (
-            <button type="button" onClick={fs[1]} aria-label={fs[0] ? 'Thoát toàn màn hình' : 'Toàn màn hình'} title={fs[0] ? 'Thoát toàn màn hình (Esc)' : 'Toàn màn hình (ẩn thanh trình duyệt)'}>
-              {fs[0] ? '🗗' : '⛶'}
-            </button>
-          )}
-        </>
+      {fs && (
+        <button type="button" onClick={fs[1]} aria-label={fs[0] ? 'Thoát toàn màn hình' : 'Toàn màn hình'} title={fs[0] ? 'Thoát toàn màn hình (Esc)' : 'Toàn màn hình (ẩn thanh trình duyệt)'}>
+          <Icon name={fs[0] ? 'shrink' : 'expand'} />
+        </button>
       )}
     </div>
   );
