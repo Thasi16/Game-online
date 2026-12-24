@@ -284,7 +284,10 @@ main { min-width: 0; }
 .pc.slot { background: none; box-shadow: inset 0 0 0 2px rgba(255,255,255,.26); }
 .pc.clickable { cursor: pointer; }
 .pc.dim { filter: brightness(.68); }
-.pc.win { box-shadow: 0 0 0 3px var(--glow), 0 5px 9px rgba(0,0,0,.35); }
+/* Bộ 5 lá đang làm nổi: lá làm nên tên bộ viền đậm, lá đi kèm viền mảnh. */
+.pc.core { box-shadow: 0 0 0 4px var(--glow), 0 5px 9px rgba(0,0,0,.35); }
+.center .pc.core { transform: translateY(-6px); }
+.pc.kick { box-shadow: 0 0 0 3px #ffe99a, 0 3px 5px rgba(0,0,0,.28); }
 .pc-row.tight { gap: 0; }
 .pc-row.tight .pc + .pc { margin-left: -22px; }
 .pc-row.tight .pc.small + .pc.small { margin-left: -20px; }
@@ -304,6 +307,8 @@ main { min-width: 0; }
 .plate.turn .plate-note { color: var(--ink); font-weight: 600; }
 .plate.win { box-shadow: 0 0 0 4px var(--glow), 0 2px 8px rgba(0,0,0,.3); }
 .plate.win .plate-note { color: var(--good); font-weight: 600; }
+.plate.can-peek { cursor: help; }
+.plate.peeked { outline: 3px solid var(--g-tint); outline-offset: 5px; }
 .plate.lose .plate-note { color: var(--bad); }
 .plate.folded { background: #cfc9c4; color: #55504c; }
 .plate.folded .avatar { filter: grayscale(1); }
@@ -324,7 +329,8 @@ main { min-width: 0; }
 .felt-shape::after { content: ''; position: absolute; inset: 16px; border-radius: inherit; border: 2px solid rgba(255,255,255,.22); }
 .kind-blackjack .felt-shape { inset: 40px 5% 20px; border-radius: 24px 24px 50% 50% / 24px 24px 92% 92%; }
 .spot { position: absolute; transform: translate(-50%, -50%); display: grid; justify-items: center; gap: 6px; }
-.spot-cards { display: flex; gap: 10px; }
+.spot-cards { display: flex; align-items: center; gap: 10px; }
+.seat-odds { display: block; font-size: 1.2rem; font-weight: 800; line-height: 1.25; color: #fff; background: rgba(0,0,0,.5); border-radius: 9px; padding: 3px 9px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .bet { font-size: .84rem; font-weight: 600; background: rgba(0,0,0,.4); border-radius: 999px; padding: 2px 11px; font-variant-numeric: tabular-nums; }
 .dealer-spot { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); display: grid; justify-items: center; gap: 9px; min-height: 142px; align-content: start; }
 .center { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: grid; justify-items: center; gap: 10px; }
@@ -341,7 +347,9 @@ main { min-width: 0; }
 .myzone .muted { color: rgba(255,255,255,.82); }
 .myzone .btn.primary { background: var(--glow); border-color: var(--glow); color: var(--ink); }
 .myzone .btn.primary:hover:enabled { background: #ffdf70; }
+.zone-poker { grid-template-columns: max-content auto minmax(300px, 1fr); min-height: 184px; }
 .me-col { grid-column: 1; justify-self: start; }
+.zone-poker .me-col { min-width: 150px; }
 .act-col { grid-column: 3; display: grid; gap: 9px; justify-items: start; align-content: center; min-width: 0; }
 .ticker { display: none; }
 .action-bar { display: grid; gap: 8px; justify-items: start; max-width: 100%; }
@@ -371,6 +379,13 @@ main { min-width: 0; }
 .hand-group.active .hand-cards { outline: 3px solid var(--glow); outline-offset: 5px; border-radius: 9px; }
 .hand-cards { display: flex; }
 .hand-note { font-weight: 800; font-size: .9rem; }
+.readout { align-self: center; width: 176px; display: grid; gap: 3px; line-height: 1.25; }
+.readout small { font-size: .8rem; font-weight: 400; }
+.hand-name { font-weight: 800; font-size: 1.05rem; color: var(--glow); text-wrap: balance; }
+.my-odds { font-size: 1.55rem; font-weight: 800; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.odds-bar { display: flex; height: 7px; border-radius: 4px; overflow: hidden; background: rgba(255,255,255,.22); }
+.odds-bar i { background: var(--glow); transition: width .35s; }
+.odds-bar .tie { background: rgba(255,255,255,.65); }
 .hand-note.win { color: #9df0bd; }
 .hand-note.lose { color: #ffb9b2; }
 .hand-bar .pc { width: 80px; height: 114px; border-radius: 9px; transition: transform .14s ease-out, box-shadow .14s; }
@@ -438,20 +453,20 @@ body.mode-3d .app.focus .focus-bar { position: fixed; z-index: 5; top: 0; left: 
 body.mode-3d .myzone { position: fixed; z-index: 3; left: 12px; right: calc(var(--hud-r) + 12px); bottom: 12px; background: color-mix(in srgb, var(--g-deep) 90%, transparent); }
 .plates { position: fixed; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
 .plates > * { position: absolute; top: 0; left: 0; }
-.plates .remove { pointer-events: auto; }
+.plates .can-peek, .plates .remove { pointer-events: auto; }
 
 /* ---------- Màn hình hẹp hơn laptop ---------- */
 @media (max-width: 1330px) and (min-width: 861px) {
   .panel { flex-basis: 270px; }
   .topbar .subtitle { display: none; }
-  .myzone { grid-template-columns: minmax(max-content, 1fr) auto minmax(300px, 1.4fr); }
+  .myzone:not(.zone-poker) { grid-template-columns: minmax(max-content, 1fr) auto minmax(300px, 1.4fr); }
   .zone-sam { grid-template-columns: auto minmax(300px, 1fr); min-height: 218px; }
   .zone-sam .me-col { grid-column: 1; grid-row: 1; }
   .zone-sam .hand-bar { grid-column: 1; grid-row: 2; justify-self: start; }
   .zone-sam .act-col { grid-column: 2; grid-row: 1 / 3; }
 }
 @media (max-width: 1080px) and (min-width: 861px) {
-  .myzone { grid-template-columns: auto minmax(270px, 1fr); min-height: 218px; }
+  .myzone, .zone-poker { grid-template-columns: auto minmax(270px, 1fr); min-height: 232px; }
   .me-col { grid-column: 1; grid-row: 1; }
   .hand-bar { grid-column: 1; grid-row: 2; justify-self: start; }
   .act-col { grid-column: 2; grid-row: 1 / 3; }
@@ -508,6 +523,7 @@ body.mode-3d .myzone { position: fixed; z-index: 3; left: 12px; right: calc(var(
   .spot .pc.small .pc-center { font-size: 14px; }
   .spot .pc-row.tight .pc.small + .pc.small { margin-left: -17px; }
   .spot .pc-row.backs .pc.small + .pc.small { margin-left: -28px; }
+  .spot .seat-odds { font-size: 1.05rem; padding: 2px 7px; }
   .spot .bet { font-size: .78rem; padding: 1px 9px; }
   .center { gap: 8px; min-height: 96px; align-content: center; }
   .center .pc { width: 54px; height: 77px; }
@@ -519,6 +535,7 @@ body.mode-3d .myzone { position: fixed; z-index: 3; left: 12px; right: calc(var(
   .ticker .red-suit { color: #ffb9b2; }
   .me-col, .act-col { justify-self: auto; }
   .me-col .plate { width: 100%; max-width: none; grid-template-columns: auto 1fr auto; }
+  .zone-poker { min-height: 0; }
   .hand-bar { padding-top: 10px; }
   .hand-bar .pc { width: 66px; height: 94px; }
   .hand-bar.many .pc { width: 50px; height: 74px; }

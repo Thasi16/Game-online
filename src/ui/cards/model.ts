@@ -5,10 +5,14 @@
 import type { Card } from '../../cards/cards';
 import { BjState, handValue, isBlackjack } from '../../cards/blackjack';
 import { PkState } from '../../cards/poker';
-import { describeHand, evaluate } from '../../cards/pokerEval';
+import type { EquityInput } from '../../cards/equity';
+import { coreCards, evaluate, shortHand } from '../../cards/pokerEval';
 import { COMBO_NAME, SamState, sortSam } from '../../cards/sam';
 import { CARD_GAMES, CardTable, inHand, seatOf } from '../../cards/table';
 import type { CardKind } from '../../cards/types';
+
+/** Lá thuộc bộ 5 lá đang làm nổi: `core` làm nên tên bộ, `kick` là lá đi kèm. */
+export type Mark = 'core' | 'kick';
 
 export type Tone = '' | 'hot' | 'win' | 'lose';
 
@@ -41,6 +45,8 @@ export interface SeatModel {
   /** `note` là của vòng cược trước: hiện mờ. */
   stale: boolean;
   delta: number | null;
+  /** Poker: tên bộ mạnh nhất, chỉ có khi người xem được thấy bài của ghế này. */
+  handName: string;
 }
 
 export interface TableModel {
@@ -58,8 +64,12 @@ export interface TableModel {
   centerKey: string;
   centerLabel: string;
   pot: number;
-  /** Các lá tạo nên bài thắng (poker, lúc so bài). */
-  win: Set<Card>;
+  /** Poker: các lá đang làm nổi. */
+  marks: Map<Card, Mark>;
+  /** Làm tối các lá không được làm nổi (lúc so bài). */
+  dim: boolean;
+  /** Poker: đề bài tính % thắng, chỉ gồm những lá người xem được thấy; `uids` ứng với từng tay trong `input.hands`. */
+  odds: { uids: string[]; input: EquityInput } | null;
 }
 
 /** Góc của ghế thứ k quanh bàn (radian; π/2 = phía người xem, tăng dần sang trái). */
@@ -80,7 +90,28 @@ export function points(cards: Card[]): string {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyPlayer = { id: string; name: string; chips: number; [k: string]: any };
 
-export function tableModel(table: CardTable, me: string): TableModel {
+/** Poker: tên bộ, lá làm nổi, % thắng. `peek` là người đang được xem riêng 5 lá (nếu bài họ đã lật). */
+function pokerExtras(st: PkState, me: string, peek: string | null) {
+  const live = st.players.filter((p) => !p.folded);
+  const seen = live.filter((p) => p.shown || p.id === me);
+  const evals = new Map(seen.map((p) => [p.id, evaluate([...p.hole, ...st.board])]));
+  const open = live.length > 1 && live.every((p) => p.shown);
+  // Đang cược: bộ của mình. Đã lật bài: bộ mạnh nhất lúc này (hòa thì tất cả các bộ bằng nhau).
+  const best = Math.max(...[...evals.values()].map((e) => e.score));
+  const lit = peek && evals.has(peek) ? [evals.get(peek)!] : [...evals.values()].filter((e) => e.score === best);
+  const marks = new Map<Card, Mark>();
+  for (const e of lit) {
+    const core = coreCards(e);
+    for (const c of e.best) if (core.includes(c)) marks.set(c, 'core');
+    else if (!marks.has(c)) marks.set(c, 'kick');
+  }
+  let odds: TableModel['odds'] = null;
+  if (open) odds = { uids: live.map((p) => p.id), input: { hands: live.map((p) => p.hole), unknown: 0, board: st.board } };
+  else if (st.street !== 'done' && seen.length) odds = { uids: [me], input: { hands: [seen[0].hole], unknown: live.length - 1, board: st.board } };
+  return { evals, marks, odds, dim: open && (st.street === 'done' || (!!peek && evals.has(peek))) };
+}
+
+export function tableModel(table: CardTable, me: string, peek: string | null = null): TableModel {
   const { hand, kind } = table;
   const playing = inHand(table);
   const n = table.seats.length;
@@ -90,11 +121,7 @@ export function tableModel(table: CardTable, me: string): TableModel {
   const waiting: number[] = playing ? def.waiting(hand) : [];
   const players: AnyPlayer[] = hand?.players ?? [];
   const delta = hand && !playing ? (def.summary(hand)?.delta ?? {}) : {};
-  const win = new Set<Card>();
-  if (kind === 'poker' && hand?.result) {
-    const st = hand as PkState;
-    for (const w of st.result!.winners) if (st.players[w].shown) evaluate([...st.players[w].hole, ...st.board]).best.forEach((c) => win.add(c));
-  }
+  const extras = kind === 'poker' && hand ? pokerExtras(hand as PkState, me, peek) : null;
 
   const seats = order.map((seat): SeatModel => {
     const s = table.seats[seat]!;
@@ -117,6 +144,7 @@ export function tableModel(table: CardTable, me: string): TableModel {
       tone: '',
       stale: false,
       delta: delta[s.uid] ?? null,
+      handName: '',
     };
     if (!p) return m;
     const one = (cards: (Card | null)[]): HandModel => ({ cards, note: '', tone: '', active: false });
@@ -127,14 +155,16 @@ export function tableModel(table: CardTable, me: string): TableModel {
       m.bet = playing ? p.bet : 0;
       m.note = p.folded ? 'Bỏ bài' : p.allIn && playing ? 'Tất tay' : (p.last ?? '');
       m.stale = !!p.stale && !p.folded && !p.allIn;
+      const ev = extras!.evals.get(s.uid);
+      if (ev) m.handName = shortHand(ev);
       if (p.allIn && playing) m.tone = 'hot';
       if (!playing) {
         const won = st.result?.winners.includes(idx);
         if (won) m.tone = 'win';
-        if (p.shown) m.note = describeHand(evaluate([...p.hole, ...st.board]));
-        else if (won) m.note = 'Ăn pot';
+        if (won && !p.shown) m.note = 'Ăn pot';
         m.stale = false;
       }
+      if (p.shown) m.note = m.handName;
     } else if (kind === 'blackjack') {
       const st = hand as BjState;
       if (st.phase === 'bet') {
@@ -164,7 +194,7 @@ export function tableModel(table: CardTable, me: string): TableModel {
     return m;
   });
 
-  const out: TableModel = { kind, seats, dealer: null, center: [], older: [], centerFrom: null, centerKey: String(table.handNo), centerLabel: '', pot: 0, win };
+  const out: TableModel = { kind, seats, dealer: null, center: [], older: [], centerFrom: null, centerKey: String(table.handNo), centerLabel: '', pot: 0, marks: extras?.marks ?? new Map(), dim: extras?.dim ?? false, odds: extras?.odds ?? null };
   if (kind === 'blackjack') {
     const st = hand as BjState | null;
     if (!st || st.phase === 'bet') out.dealer = { cards: [], note: st ? 'Chờ đặt cược' : 'Rút tới 17 thì dừng' };

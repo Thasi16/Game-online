@@ -3,12 +3,16 @@
  * Có chia pot phụ khi có người tất tay (all-in).
  */
 import { Card, CardError, Rng, newDeck, shuffle } from './cards';
+import { equity } from './equity';
 import { HAND_NAMES, describeHand, evaluate } from './pokerEval';
 import type { CardGameDef, HandPlayerIn, HandSummary } from './types';
 import { fmtDelta } from './blackjack';
 
 export const SMALL_BLIND = 10;
 export const BIG_BLIND = 20;
+
+/** Mọi người đã tất tay: chờ bao lâu giữa hai lần mở bài chung, để kịp xem % thắng đổi. */
+export const RUNOUT_MS = 2200;
 
 export type Street = 'preflop' | 'flop' | 'turn' | 'river' | 'done';
 
@@ -29,7 +33,7 @@ export interface PkPlayer {
   last?: string;
   /** `last` là của vòng cược trước (hiện mờ đi, tới khi người đó hành động lại). */
   stale?: boolean;
-  /** Lật bài khi so bài. */
+  /** Đã lật ngửa cho cả bàn xem (tất tay hết hoặc so bài). */
   shown?: boolean;
 }
 
@@ -43,6 +47,8 @@ export interface PkState {
   turn: number;
   currentBet: number;
   minRaise: number;
+  /** Không ai còn cược được nữa: bài đã lật ngửa, bài chung tự mở dần (xem `nextRunout`). */
+  runout?: boolean;
   result: { lines: string[]; winners: number[] } | null;
 }
 
@@ -116,13 +122,27 @@ function moveOn(s: PkState): void {
     return;
   }
   // Hết vòng cược.
+  s.turn = -1;
   for (const p of s.players) {
     p.bet = 0;
     p.acted = false;
   }
   s.currentBet = 0;
   s.minRaise = BIG_BLIND;
-  const actors = s.players.filter(canAct).length;
+  if (s.street === 'river') return finish(s);
+  if (s.players.filter(canAct).length < 2) {
+    // Không ai còn cược được nữa: lật bài, rồi mở dần bài chung tới cuối.
+    s.runout = true;
+    for (const p of live) p.shown = true;
+    return;
+  }
+  dealStreet(s);
+  for (const p of s.players) if (!p.folded && !p.allIn) p.stale = true;
+  s.turn = nextIdx(s, s.button, canAct);
+}
+
+/** Mở bài chung của vòng kế tiếp. */
+function dealStreet(s: PkState): void {
   const deal = (k: number) => {
     s.deck.pop(); // bỏ một lá (burn)
     for (let i = 0; i < k; i++) s.board.push(s.deck.pop()!);
@@ -133,17 +153,22 @@ function moveOn(s: PkState): void {
   } else if (s.street === 'flop') {
     s.street = 'turn';
     deal(1);
-  } else if (s.street === 'turn') {
+  } else {
     s.street = 'river';
     deal(1);
-  } else return finish(s);
-  for (const p of s.players) if (!p.folded && !p.allIn) p.stale = true;
-  if (actors < 2) return moveOn(s); // không ai còn cược được nữa: chia tiếp tới cuối
-  s.turn = nextIdx(s, s.button, canAct);
+  }
+}
+
+function nextRunout(s0: PkState): PkState {
+  const s = clone(s0);
+  dealStreet(s);
+  if (s.street === 'river') finish(s);
+  return s;
 }
 
 function finish(s: PkState): void {
   s.street = 'done';
+  s.runout = false;
   s.turn = -1;
   const live = s.players.map((p, i) => (p.folded ? -1 : i)).filter((i) => i >= 0);
   const lines: string[] = [];
@@ -254,34 +279,16 @@ function apply(s0: PkState, idx: number, a: PkAction): PkState {
   return s;
 }
 
-/** Ước lượng tỉ lệ thắng bằng mô phỏng ngẫu nhiên. */
-export function equity(s: PkState, idx: number, rng: Rng, iters = 150): number {
-  const me = s.players[idx];
-  const opp = s.players.filter((p, i) => i !== idx && !p.folded).length;
-  if (opp === 0) return 1;
-  const known = new Set([...me.hole, ...s.board]);
-  const rest = newDeck().filter((c) => !known.has(c));
-  let win = 0;
-  for (let it = 0; it < iters; it++) {
-    const d = shuffle(rest, rng);
-    let k = 0;
-    const board = [...s.board];
-    while (board.length < 5) board.push(d[k++]);
-    const mine = evaluate([...me.hole, ...board]).score;
-    let best = 0;
-    for (let o = 0; o < opp; o++) {
-      const sc = evaluate([d[k++], d[k++], ...board]).score;
-      if (sc > best) best = sc;
-    }
-    if (mine > best) win += 1;
-    else if (mine === best) win += 0.5;
-  }
-  return win / iters;
+/** Phần pot kỳ vọng của người `idx` so với bài ngẫu nhiên của các đối thủ còn lại (hòa tính một nửa). */
+function potShare(s: PkState, idx: number, rng: Rng, samples: number): number {
+  const unknown = s.players.filter((p, i) => i !== idx && !p.folded).length;
+  const [o] = equity({ hands: [s.players[idx].hole], unknown, board: s.board }, samples, rng);
+  return o.win + o.tie / 2;
 }
 
 function bot(s: PkState, idx: number, rng: Rng): PkAction {
   const o = pkOptions(s, idx);
-  const eq = equity(s, idx, rng, 120);
+  const eq = potShare(s, idx, rng, 120);
   const potOdds = o.toCall > 0 ? o.toCall / (o.pot + o.toCall) : 0;
   const bluff = rng() < 0.06;
   if ((eq > 0.72 || bluff) && o.canRaise) {
@@ -308,7 +315,8 @@ export const poker: CardGameDef<PkState, PkAction> = {
   minPlayers: 2,
   maxPlayers: 6,
   newHand,
-  waiting: (s) => (s.street === 'done' ? [] : [s.turn]),
+  waiting: (s) => (s.street === 'done' || s.runout ? [] : [s.turn]),
+  auto: (s) => (s.runout ? { ms: RUNOUT_MS, next: () => nextRunout(s) } : null),
   apply: (s, idx, a) => apply(s, idx, a),
   timeoutAction: (s, idx) => (pkOptions(s, idx).canCheck ? { t: 'check' } : { t: 'fold' }),
   bot,

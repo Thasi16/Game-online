@@ -64,6 +64,12 @@ function PokerGuide() {
         <Ex cards="AS JH 8D 5C 3S">Mậu thầu: không có gì, so lá cao nhất</Ex>
       </ul>
       <p className="muted small">Cùng loại bộ thì so hạng của bộ, rồi đến các lá lẻ. Chất không phân cao thấp; bằng nhau thì chia đôi pot.</p>
+      <h3>Tên bộ và % thắng</h3>
+      <ul>
+        <li>Cạnh bài của bạn luôn ghi bộ mạnh nhất đang có. Lá viền vàng đậm làm nên bộ đó, lá viền mảnh là lá đi kèm cho đủ 5.</li>
+        <li>% thắng lúc đang cược chỉ dựa vào bài của bạn và bài chung, coi như đối thủ cầm bài bất kỳ.</li>
+        <li>Khi mọi người đã tất tay, bài được lật ngửa, bài chung mở dần từng vòng và % của từng người hiện cùng lúc. Rê chuột hoặc chạm vào bảng tên để xem 5 lá của người đó.</li>
+      </ul>
     </>
   );
 }

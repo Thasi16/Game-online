@@ -1,3 +1,4 @@
+import type { Mark } from './model';
 import { Card, SUIT_SYMBOL, isRed, rankLabel } from '../../cards/cards';
 
 /** Một lá bài ngửa, hoặc úp nếu `card` rỗng. */
@@ -6,18 +7,18 @@ export function PlayingCard({
   small,
   selected,
   dim,
-  win,
+  mark,
   onClick,
 }: {
   card?: Card | null;
   small?: boolean;
   selected?: boolean;
   dim?: boolean;
-  /** Lá nằm trong bộ bài thắng. */
-  win?: boolean;
+  /** Lá thuộc bộ 5 lá đang làm nổi. */
+  mark?: Mark;
   onClick?: () => void;
 }) {
-  const cls = ['pc', small ? 'small' : '', selected ? 'selected' : '', dim ? 'dim' : '', win ? 'win' : '', onClick ? 'clickable' : ''];
+  const cls = ['pc', small ? 'small' : '', selected ? 'selected' : '', dim ? 'dim' : '', mark ?? '', onClick ? 'clickable' : ''];
   if (!card) return <span className={[...cls, 'back'].join(' ')} aria-label="Lá bài úp" />;
   const red = isRed(card);
   const label = rankLabel(card);

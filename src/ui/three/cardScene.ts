@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { SUIT_SYMBOL, isRed, rankLabel } from '../../cards/cards';
 import type { CardKind } from '../../cards/types';
-import { TableModel, seatAngle } from '../cards/model';
+import { Mark, TableModel, seatAngle } from '../cards/model';
 import { Quality, Tabletop } from './tabletop';
 
 const RX = 6.4; // bán kính bàn theo x
@@ -37,6 +37,8 @@ interface CardObj {
   mesh: THREE.Group;
   /** Tấm mặt bài nằm trên thân lá (ẩn khi lá úp). */
   faceMesh: THREE.Mesh;
+  /** Viền sáng quanh lá thuộc bộ đang làm nổi. */
+  glow: THREE.Mesh;
   face: string | null;
   fly: { from: THREE.Vector3; to: THREE.Vector3; t0: number; ry0: number; ry: number } | null;
 }
@@ -46,6 +48,7 @@ export class CardScene {
   private cardBody: THREE.BufferGeometry;
   private cardFace: THREE.BufferGeometry;
   private bodyMats: THREE.Material[];
+  private glows: Record<Mark, { geo: THREE.BufferGeometry; mat: THREE.Material }>;
   private fleece: HTMLImageElement | null = null;
   private faceMats = new Map<string, THREE.MeshStandardMaterial>();
   private cards = new Map<string, CardObj>();
@@ -116,6 +119,11 @@ export class CardScene {
     this.cardBody = t.track(cardUv(new THREE.ExtrudeGeometry(shape, { depth: CARD_T, bevelEnabled: false, curveSegments: 4 })).rotateX(-Math.PI / 2));
     this.cardFace = t.track(cardUv(new THREE.ShapeGeometry(shape, 4)).rotateX(-Math.PI / 2).translate(0, CARD_T + 0.0015, 0));
     this.bodyMats = [this.faceMat(null), t.track(new THREE.MeshStandardMaterial({ color: 0xf4efe4, roughness: 0.6 }))];
+    const glow = (grow: number, color: number) => ({
+      geo: t.track(new THREE.ShapeGeometry(roundedRectShape(CW + grow * 2, CH + grow * 2, 0.07 + grow), 4).rotateX(-Math.PI / 2).translate(0, CARD_T * 0.6, 0)),
+      mat: t.track(new THREE.MeshBasicMaterial({ color, toneMapped: false })),
+    });
+    this.glows = { core: glow(0.065, 0xffd23f), kick: glow(0.04, 0xffe99a) };
     this.chipGeo = t.track(new THREE.CylinderGeometry(CHIP_R, CHIP_R, CHIP_H, 18));
     this.dealerMat = t.track(new THREE.MeshStandardMaterial({ map: t.track(texture(dealerCanvas())), roughness: 0.4 }));
     t.scene.add(this.dyn);
@@ -164,6 +172,19 @@ export class CardScene {
     if (at === 'center') {
       const p = px(new THREE.Vector3(0, FELT_Y, 1.5));
       return { x: p.x - w / 2, y: p.y - h / 2 };
+    }
+    if (at.startsWith('odds-')) {
+      // % thắng: ngay cạnh hai lá bài (chỗ chip cược, lúc này đã trống), không đè lên lá nào.
+      const k = Number(at.slice(5));
+      const ry = this.facing(k, this.seats);
+      const zone = this.seatPoint(k, this.seats, 0.72);
+      const c = px(zone.clone());
+      const e = px(zone.addScaledVector(new THREE.Vector3(Math.cos(ry), 0, -Math.sin(ry)), CW + 0.12));
+      const len = Math.hypot(e.x - c.x, e.y - c.y) || 1;
+      const dx = (e.x - c.x) / len;
+      const dy = (e.y - c.y) / len;
+      const out = 5 + Math.min(Math.abs(dx) > 1e-3 ? w / 2 / Math.abs(dx) : 1e9, Math.abs(dy) > 1e-3 ? h / 2 / Math.abs(dy) : 1e9);
+      return { x: e.x + dx * out - w / 2, y: e.y + dy * out - h / 2 };
     }
     const rim = at === 'dealer' ? new THREE.Vector3(0, FELT_Y, BJ_Z - 0.35) : this.seatPoint(Number(at), this.seats, 1.06);
     const c = px(mid);
@@ -315,11 +336,12 @@ export class CardScene {
         const faceMesh = new THREE.Mesh(this.cardFace, this.faceMat(face));
         faceMesh.visible = face !== null;
         faceMesh.receiveShadow = true;
-        mesh.add(body, faceMesh);
+        const glow = new THREE.Mesh(this.glows.core.geo, this.glows.core.mat);
+        mesh.add(body, faceMesh, glow);
         mesh.position.copy(from);
         mesh.rotation.y = ry;
         t.scene.add(mesh);
-        o = { mesh, faceMesh, face, fly: { from: from.clone(), to: to.clone(), t0: now, ry0: ry, ry } };
+        o = { mesh, faceMesh, glow, face, fly: { from: from.clone(), to: to.clone(), t0: now, ry0: ry, ry } };
         this.cards.set(key, o);
       } else {
         if (o.face !== face) {
@@ -329,6 +351,12 @@ export class CardScene {
         }
         if (!o.fly && o.mesh.position.distanceTo(to) > 0.001) o.fly = { from: o.mesh.position.clone(), to: to.clone(), t0: now, ry0: o.mesh.rotation.y, ry };
         else if (o.fly) o.fly.to.copy(to);
+      }
+      const mark = face ? m.marks.get(face) : undefined;
+      o.glow.visible = !!mark;
+      if (mark) {
+        o.glow.geometry = this.glows[mark].geo;
+        o.glow.material = this.glows[mark].mat;
       }
     };
 
@@ -357,7 +385,7 @@ export class CardScene {
           const pos = zone
             .clone()
             .addScaledVector(across, off + CW / 2 + ci * step)
-            .addScaledVector(inward, face && m.win.has(face) ? 0.22 : 0)
+            .addScaledVector(inward, face && m.dim && m.marks.has(face) ? 0.22 : 0)
             .add(new THREE.Vector3(0, 0.004 + ci * (CARD_T + 0.004), 0));
           placeCard(`s${k}:${hi}:${ci}`, face, pos, ry, deck);
         });
@@ -386,7 +414,7 @@ export class CardScene {
       const cn = cards.length;
       const gap = cn > 6 ? 0.5 : CW + 0.1;
       cards.forEach((face, i) => {
-        const up = face && m.win.has(face) ? -0.24 : 0; // lá trong bộ thắng nhích lên
+        const up = face && m.dim && m.marks.has(face) ? -0.24 : 0; // so bài: lá trong bộ được làm nổi nhích lên
         placeCard(`${key}:${i}`, face, new THREE.Vector3((i - (cn - 1) / 2) * gap, FELT_Y + y0 + i * 0.004, z + up), 0, from);
       });
     };

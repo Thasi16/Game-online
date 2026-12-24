@@ -32,6 +32,11 @@ export interface CardGameDef<S, A> {
   /** Hành động mặc định khi hết giờ. */
   timeoutAction(s: S, idx: number): A;
   bot(s: S, idx: number, rng: Rng): A;
+  /**
+   * Bước tự chạy không cần ai bấm (poker: mọi người đã tất tay, mở dần bài chung).
+   * null nếu đang chờ người chơi.
+   */
+  auto?(s: S): { ms: number; next: () => S } | null;
   done(s: S): boolean;
   /** Tiền của từng người (theo id) sau ván / hiện tại. */
   chips(s: S): Record<string, number>;

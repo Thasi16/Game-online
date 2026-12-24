@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { cardLabel, seededRng } from './cards';
-import { describeHand, evaluate } from './pokerEval';
+import { cardLabel, newDeck, seededRng, shuffle } from './cards';
+import { coreCards, describeHand, evaluate } from './pokerEval';
 import { handValue, blackjack, BjState } from './blackjack';
 import { beats, parseCombo, instantWin, sam, SamState, checkPlay, allCombos } from './sam';
 import { poker, PkState, PkAction, BIG_BLIND } from './poker';
+import { equity, fastScore, percent } from './equity';
 import { LOG_MAX } from './log';
 import { addBot, act, due, newCardTable, sitDown, startHand, CARD_GAMES, inHand } from './table';
 import type { CardKind } from './types';
+import { tableModel } from '../ui/cards/model';
 
 const h = (s: string) => s.split(' ');
 
@@ -41,6 +43,95 @@ describe('poker describeHand', () => {
     expect(d('AS 2D 3C 4H 5D 9S JC')).toBe('Sảnh đến 5');
     expect(d('AS KD 7C 4H 2D 9S 3C')).toBe('Mậu thầu (A cao nhất)');
     expect(d('TS TD TC TH 2D 9S 3C')).toBe('Tứ quý 10');
+  });
+});
+
+describe('poker: tên bộ khi chưa đủ 5 lá, lá làm nên bộ', () => {
+  it('2 lá đầu', () => {
+    const d = (cs: string) => describeHand(evaluate(h(cs)));
+    expect(d('KS KD')).toBe('Một đôi K');
+    expect(d('AS 7S')).toBe('Mậu thầu (A cao nhất)');
+  });
+  it('coreCards chỉ gồm lá tạo tên bộ', () => {
+    const c = (cs: string) => coreCards(evaluate(h(cs))).sort().join(' ');
+    expect(c('KS KD')).toBe('KD KS');
+    expect(c('KS KD 7C 4H 2D 9S 3C')).toBe('KD KS');
+    expect(c('JS JD 4C 4H 2D 9S AC')).toBe('4C 4H JD JS');
+    expect(c('9S 9D 9C 4H 4D AS 3C')).toBe('4D 4H 9C 9D 9S');
+    expect(c('AS KD 7C 4H 2D 9S 3C')).toBe('AS');
+  });
+});
+
+describe('poker: % thắng', () => {
+  it('chấm điểm nhanh khớp với evaluate', () => {
+    const rng = seededRng(5);
+    const deck = newDeck();
+    for (let i = 0; i < 4000; i++) {
+      // Bộ bài ít hạng hoặc ít chất để gặp đủ thùng, sảnh, cù lũ, tứ quý.
+      const from = i % 3 === 0 ? deck : i % 3 === 1 ? deck.filter((c) => 'SC'.includes(c[1])) : deck.filter((c) => 'A2345'.includes(c[0]));
+      const cs = shuffle(from, rng).slice(0, 7);
+      expect(fastScore(cs), cs.join(' ')).toBe(evaluate(cs).score);
+    }
+  });
+  it('khớp các con số quen thuộc', () => {
+    const [aa, kk] = equity({ hands: [h('AS AH'), h('KS KH')], unknown: 0, board: [] });
+    expect(aa.win).toBeCloseTo(0.82, 1);
+    expect(aa.win + aa.tie + kk.win).toBeCloseTo(1, 6);
+    // Đôi A gặp một người bài bất kỳ: khoảng 85%.
+    expect(equity({ hands: [h('AS AH')], unknown: 1, board: [] })[0].win).toBeCloseTo(0.85, 1);
+  });
+  it('còn một lá chung thì tính chính xác', () => {
+    // Đợi thùng 9 cửa trên 44 lá còn lại.
+    const [made, draw] = equity({ hands: [h('AC AD'), h('KH QH')], unknown: 0, board: h('2H 7H 9S 3C') });
+    expect(draw.win).toBeCloseTo(9 / 44, 6);
+    expect(made.win).toBeCloseTo(35 / 44, 6);
+    expect(equity({ hands: [h('2C 3D'), h('2D 3C')], unknown: 0, board: h('AS KS QS JS TS') })).toEqual([{ win: 0, tie: 1 }, { win: 0, tie: 1 }]);
+  });
+  it('chỉ ghi 0% và 100% khi chắc chắn', () => {
+    expect([0, 0.002, 0.634, 0.998, 1].map(percent)).toEqual(['0%', '<1%', '63%', '>99%', '100%']);
+  });
+});
+
+describe('poker: tất tay hết thì mở dần bài chung', () => {
+  it('lật bài trước, rồi 0, 3, 4, 5 lá; cuối cùng mới chia pot', () => {
+    let t = sitDown(newCardTable('poker', 0), 0, { uid: 'me', name: 'Tôi' });
+    t = sitDown(t, 1, { uid: 'ban', name: 'Bạn' });
+    const rng = seededRng(3);
+    t = startHand(t, 0, rng);
+    const go = (a: PkAction) => (t = act(t, t.hand.players[t.hand.turn].id, a, 0, rng));
+    go({ t: 'raise', to: 1000 });
+    expect(tableModel(t, 'me').odds!.input).toMatchObject({ unknown: 1, board: [] });
+    expect(tableModel(t, 'khach').odds).toBeNull(); // người xem chưa thấy gì
+    go({ t: 'call' });
+    const seen: number[] = [];
+    for (let now = 0; inHand(t); now += 5000) {
+      const s = t.hand as PkState;
+      seen.push(s.board.length);
+      expect(s.players.every((p) => p.shown)).toBe(true);
+      expect(poker.waiting(s)).toEqual([]);
+      expect(tableModel(t, 'khach').odds!.input.hands).toEqual(s.players.map((p) => p.hole));
+      expect(due(t, null, t.turnAt + 100, rng)).toBeNull();
+      t = due(t, null, t.turnAt + 5000, rng)!;
+    }
+    expect([...seen, t.hand.board.length]).toEqual([0, 3, 4, 5]);
+    expect(t.chips.me + t.chips.ban).toBe(2000);
+    expect(t.log!.filter((l) => /^(Lật bài|Flop|Turn|River)/.test(l.text)).length).toBe(4);
+  });
+  it('đang cược: không có bài, tên bộ, % của người khác', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      playHand('poker', 4, seed, (t) => {
+        const s = t.hand as PkState;
+        if (s.runout || s.street === 'done') return;
+        const m = tableModel(t, 'me', 'may-1');
+        const hidden = s.players.filter((p) => p.id !== 'me').flatMap((p) => p.hole);
+        for (const x of m.seats.filter((q) => !q.me)) expect(x.handName).toBe('');
+        for (const c of hidden) {
+          expect(m.marks.has(c)).toBe(false);
+          expect(m.odds?.input.hands.flat() ?? []).not.toContain(c);
+        }
+        expect(m.odds?.uids ?? ['me']).toEqual(['me']);
+      });
+    }
   });
 });
 
@@ -219,7 +310,7 @@ describe('nhật ký ván', () => {
     for (let seed = 1; seed <= 20; seed++) {
       playHand('poker', 5, seed, (t) => {
         if (!inHand(t)) return;
-        const hole = (t.hand as PkState).players.flatMap((p) => p.hole).map(cardLabel);
+        const hole = (t.hand as PkState).players.filter((p) => !p.shown).flatMap((p) => p.hole).map(cardLabel);
         const text = (t.log ?? []).map((l) => l.text).join(' ').split(/\s+/);
         for (const c of hole) expect(text).not.toContain(c);
       });

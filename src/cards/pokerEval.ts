@@ -1,4 +1,4 @@
-/** Chấm điểm tay bài poker: 5 lá tốt nhất trong 5–7 lá. Điểm càng lớn càng mạnh. */
+/** Chấm điểm tay bài poker: 5 lá tốt nhất trong 2–7 lá (chưa đủ 5 lá thì chấm những lá đang có). Điểm càng lớn càng mạnh. */
 import { Card, RANKS } from './cards';
 
 export const HAND_NAMES = [
@@ -17,7 +17,7 @@ const rv = (c: Card) => RANKS.indexOf(c[0]) + 2; // 2..14
 
 function score5(cards: Card[]): number {
   const ranks = cards.map(rv).sort((a, b) => b - a);
-  const flush = cards.every((c) => c[1] === cards[0][1]);
+  const flush = cards.length === 5 && cards.every((c) => c[1] === cards[0][1]);
   const uniq = [...new Set(ranks)];
   let straightHigh = 0;
   if (uniq.length === 5) {
@@ -32,11 +32,11 @@ function score5(cards: Card[]): number {
   let cat: number;
   if (straightHigh && flush) cat = 8;
   else if (groups[0][1] === 4) cat = 7;
-  else if (groups[0][1] === 3 && groups[1][1] === 2) cat = 6;
+  else if (groups[0][1] === 3 && groups[1]?.[1] === 2) cat = 6;
   else if (flush) cat = 5;
   else if (straightHigh) cat = 4;
   else if (groups[0][1] === 3) cat = 3;
-  else if (groups[0][1] === 2 && groups[1][1] === 2) cat = 2;
+  else if (groups[0][1] === 2 && groups[1]?.[1] === 2) cat = 2;
   else if (groups[0][1] === 2) cat = 1;
   else cat = 0;
   const tb = straightHigh ? [straightHigh] : kickers;
@@ -71,7 +71,22 @@ export function evaluate(cards: Card[]): Eval {
   return best;
 }
 
+/** Những lá làm nên tên bộ (đôi K là 2 lá K); các lá còn lại của `best` chỉ để so khi bằng nhau. */
+export function coreCards(e: Eval): Card[] {
+  if (e.category === 4 || e.category === 5 || e.category === 6 || e.category === 8) return e.best;
+  if (e.category === 0) return [...e.best].sort((a, b) => rv(b) - rv(a)).slice(0, 1);
+  return e.best.filter((c) => e.best.some((d) => d !== c && d[0] === c[0]));
+}
+
 const RANK_TEXT = (v: number) => (v === 14 ? 'A' : v === 13 ? 'K' : v === 12 ? 'Q' : v === 11 ? 'J' : String(v));
+
+/** Tên gọn cho chỗ hẹp: "Thú J và 4", "Thùng K". */
+export function shortHand(e: Eval): string {
+  return describeHand(e)
+    .replace(' (hai đôi)', '')
+    .replace(' lớn nhất (đến A)', ' đến A')
+    .replace(/ \((.+) cao nhất\)/, ' $1');
+}
 
 /** Tên tay bài kèm lá quyết định, vd "Một đôi K", "Thú (hai đôi) J và 4", "Sảnh đến 9". */
 export function describeHand(e: Eval): string {

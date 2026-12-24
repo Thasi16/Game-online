@@ -7,7 +7,7 @@ import type { TableModel } from './model';
  * Bàn bài 3D. Bài, chip nằm trong cảnh; bảng tên người chơi là HTML đặt ngay ngoài mép bàn,
  * chỗ ngồi của từng người, nên chữ luôn nét và không đè lên bài.
  */
-export default function CardTable3D({ model, plates }: { model: TableModel; plates: { k: number; node: ReactNode }[] }) {
+export default function CardTable3D({ model, plates }: { model: TableModel; plates: { at: string; node: ReactNode }[] }) {
   const [quality] = useQuality();
   const host = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
@@ -51,8 +51,8 @@ export default function CardTable3D({ model, plates }: { model: TableModel; plat
     <>
       <div ref={host} className="board3d cards3d" role="img" aria-label="Bàn bài 3D" />
       <div ref={layer} className="plates">
-        {plates.map(({ k, node }) => (
-          <div key={k} data-at={k}>
+        {plates.map(({ at, node }) => (
+          <div key={at} data-at={at}>
             {node}
           </div>
         ))}
