@@ -7,7 +7,7 @@ import { CardError, Rng } from './cards';
 import { blackjack } from './blackjack';
 import { poker } from './poker';
 import { sam } from './sam';
-import { LOG_MAX, LogEntry, describeAction, describeEnd, describeStart } from './log';
+import { LOG_MAX, LogEntry, describeAction, describeEnd, describeStart, describeStep } from './log';
 import type { CardGameDef, CardKind } from './types';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -169,6 +169,17 @@ function applyIdx(t: CardTable, idx: number, action: unknown, now: number, rng: 
   return n;
 }
 
+/** Ván tự đi tiếp một bước, không do ai bấm. */
+function advance(t: CardTable, hand: unknown, now: number): CardTable {
+  const n = copy(t);
+  n.hand = hand;
+  n.turnAt = now;
+  syncChips(n);
+  addLog(n, describeStep(t.kind, t.hand, hand));
+  logEnd(n);
+  return n;
+}
+
 /** Người chơi hành động. */
 export function act(t: CardTable, uid: string, action: unknown, now: number, rng: Rng): CardTable {
   if (!inHand(t)) throw new CardError('Chưa có ván nào đang chơi');
@@ -190,6 +201,8 @@ function gone(p: Presence | undefined, now: number): boolean {
 export function due(t: CardTable, members: Record<string, Presence> | null, now: number, rng: Rng): CardTable | null {
   const def = CARD_GAMES[t.kind];
   if (inHand(t)) {
+    const step = def.auto?.(t.hand);
+    if (step) return now - t.turnAt >= step.ms ? advance(t, step.next(), now) : null;
     const waiting = def.waiting(t.hand);
     const players = t.hand.players as { id: string }[];
     const isBot = (i: number) => players[i].id.startsWith('may-');

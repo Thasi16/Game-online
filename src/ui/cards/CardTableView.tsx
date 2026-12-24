@@ -1,4 +1,4 @@
-import { ReactNode, Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { KeyboardEvent, PointerEvent, ReactNode, Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { Card, cryptoRng } from '../../cards/cards';
 import { BJ_MAX_BET, BJ_MIN_BET, BjState, bjOptions } from '../../cards/blackjack';
 import { PkState, pkOptions } from '../../cards/poker';
@@ -8,7 +8,9 @@ import { Icon } from '../icons';
 import { playSound } from '../sounds';
 import { ViewControls, use3D, useImmersive } from '../view3d';
 import { LogText } from './LogPanel';
-import { HandModel, SeatModel, TableModel, seatAngle, tableModel } from './model';
+import { Odds, percent } from '../../cards/equity';
+import { HandModel, Mark, SeatModel, TableModel, seatAngle, tableModel } from './model';
+import { useOdds } from './useOdds';
 import { PlayingCard } from './PlayingCard';
 
 // Three.js chỉ tải khi bật 3D.
@@ -28,6 +30,12 @@ interface Props {
   local?: boolean;
 }
 
+/** Lá này đang được làm nổi, hay bị làm tối cho lá khác nổi lên. */
+function light(m: TableModel, c: Card | null): { mark?: Mark; dim: boolean } {
+  const mark = c ? m.marks.get(c) : undefined;
+  return { mark, dim: !!c && m.dim && !mark };
+}
+
 function secs(ms: number) {
   return Math.max(0, Math.ceil(ms / 1000));
 }
@@ -41,7 +49,14 @@ export function CardTableView({ table, me, myName, now, send, away, local }: Pro
   const waiting: number[] = playing ? def.waiting(hand) : [];
   const myTurn = myIdx >= 0 && waiting.includes(myIdx);
   const deadline = turnDeadline(table);
-  const model = useMemo(() => tableModel(table, me), [table, me]);
+  // Lúc bài đã lật: rê chuột hoặc chạm vào bảng tên để xem riêng 5 lá của người đó.
+  const [peek, setPeek] = useState<string | null>(null);
+  useEffect(() => setPeek(null), [table.handNo]);
+  const model = useMemo(() => tableModel(table, me, peek), [table, me, peek]);
+  const odds = useOdds(model.odds?.input ?? null);
+  const oddsOf = (uid: string): Odds | null => odds?.[model.odds?.uids.indexOf(uid) ?? -1] ?? null;
+  // Bài đã lật ngửa hết: % của mọi người hiện cùng lúc.
+  const open = model.odds?.input.unknown === 0;
   const mine = model.seats.find((s) => s.me) ?? null;
 
   useTurnSound(myTurn, table.handNo);
@@ -58,9 +73,15 @@ export function CardTableView({ table, me, myName, now, send, away, local }: Pro
       s={s}
       timer={s.turn && deadline && playing && !s.bot ? secs(Math.min(deadline - now, table.turnMs)) : null}
       away={!s.bot && !!away && away(s.uid) !== null}
+      peeked={peek === s.uid}
+      onPeek={open && !s.folded && s.handName ? (on) => setPeek((cur) => ((on ?? cur !== s.uid) ? s.uid : null)) : undefined}
       onRemove={s.bot && !playing ? () => send((t) => removeBot(t, s.seat)) : undefined}
     />
   );
+  const seatOdds = (s: SeatModel) => {
+    const o = open ? oddsOf(s.uid) : null;
+    return o && <OddsText odds={o} className="seat-odds" />;
+  };
   const others = model.seats.map((s, k) => ({ s, k })).filter(({ s }) => !s.me);
 
   const lastLog = table.log?.[table.log.length - 1];
@@ -71,12 +92,12 @@ export function CardTableView({ table, me, myName, now, send, away, local }: Pro
       {is3D ? (
         <>
           <Suspense fallback={<div className="board3d cards3d" />}>
-            <CardTable3D model={model} plates={others.map(({ s, k }) => ({ k, node: plate(s) }))} />
+            <CardTable3D model={model} plates={others.flatMap(({ s, k }) => [{ at: `${k}`, node: plate(s) }, ...(open && s.handName ? [{ at: `odds-${k}`, node: seatOdds(s) }] : [])])} />
           </Suspense>
           <ViewControls />
         </>
       ) : (
-        <Stage model={model} others={others} plate={plate} />
+        <Stage model={model} others={others} plate={plate} seatOdds={seatOdds} />
       )}
       <div className={`myzone hud-bottom zone-${table.kind}`}>
         {lastLog && (
@@ -85,7 +106,9 @@ export function CardTableView({ table, me, myName, now, send, away, local }: Pro
           </p>
         )}
         <div className="me-col">{mine ? plate(mine) : <p className="muted">Bạn đang xem</p>}</div>
-        {mine && mine.hands.some((h) => h.cards.length > 0) && <HandBar kind={table.kind} hands={mine.hands} win={model.win} handNo={table.handNo} samSel={samSel} setSamSel={setSamSel} />}
+        {mine && mine.hands.some((h) => h.cards.length > 0) && <HandBar kind={table.kind} hands={mine.hands} model={model} handNo={table.handNo} samSel={samSel} setSamSel={setSamSel}>
+            {table.kind === 'poker' && <Readout name={mine.handName} rivals={model.odds?.uids.includes(me) ? (open ? 0 : model.odds.input.unknown) : null} odds={oddsOf(me)} />}
+          </HandBar>}
         <div className="act-col">
           {playing && myIdx >= 0 ? (
             <Actions kind={table.kind} hand={hand} idx={myIdx} myTurn={myTurn} doAct={doAct} sel={samSel} setSel={setSamSel} />
@@ -146,10 +169,21 @@ function Between({ table, mine, nextIn, onStart }: { table: CardTable; mine: Sea
 }
 
 /** Bảng tên một người: tên, chip, hành động gần nhất. Dùng cho cả bàn 2D và 3D. */
-function SeatPlate({ s, timer, away, onRemove }: { s: SeatModel; timer: number | null; away: boolean; onRemove?: () => void }) {
-  const cls = ['plate', s.turn && 'turn', s.folded && 'folded', s.tone, s.me && 'mine'].filter(Boolean).join(' ');
+function SeatPlate({ s, timer, away, peeked, onPeek, onRemove }: { s: SeatModel; timer: number | null; away: boolean; peeked: boolean; onPeek?: (on?: boolean) => void; onRemove?: () => void }) {
+  const cls = ['plate', s.turn && 'turn', s.folded && 'folded', s.tone, s.me && 'mine', onPeek && 'can-peek', peeked && 'peeked'].filter(Boolean).join(' ');
+  // Chuột: rê vào để xem, ra thì thôi. Chạm hoặc bàn phím: bấm để bật / tắt.
+  const peekProps = onPeek && {
+    role: 'button',
+    tabIndex: 0,
+    title: `Xem 5 lá của ${s.name}`,
+    'aria-pressed': peeked,
+    onPointerEnter: (e: PointerEvent) => e.pointerType === 'mouse' && onPeek(true),
+    onPointerLeave: (e: PointerEvent) => e.pointerType === 'mouse' && onPeek(false),
+    onPointerUp: (e: PointerEvent) => e.pointerType !== 'mouse' && onPeek(),
+    onKeyDown: (e: KeyboardEvent) => e.key === 'Enter' && onPeek(),
+  };
   return (
-    <div className={cls}>
+    <div className={cls} {...peekProps}>
       <span className="avatar" aria-hidden="true">
         {s.bot ? <Icon name="bot" size={22} /> : s.name.trim().charAt(0).toUpperCase()}
       </span>
@@ -179,19 +213,51 @@ function SeatPlate({ s, timer, away, onRemove }: { s: SeatModel; timer: number |
   );
 }
 
-function Hand({ h, win, small }: { h: HandModel; win: Set<Card>; small?: boolean }) {
+/** "63%"; chia pot chắc chắn thì "Hòa". */
+function OddsText({ odds, className }: { odds: Odds; className?: string }) {
+  const { win, tie } = odds;
+  return (
+    <span className={className} title={`Thắng ${percent(win)}${tie ? `, hòa ${percent(tie)}` : ''}`}>
+      {tie === 1 ? 'Hòa' : percent(win)}
+    </span>
+  );
+}
+
+/** Poker: tên bộ mạnh nhất của mình và % thắng. `rivals` = số đối thủ còn úp bài (0 = đã lật hết), null = không tính %. */
+function Readout({ name, rivals, odds }: { name: string; rivals: number | null; odds: Odds | null }) {
+  return (
+    <div className="readout" aria-live="polite">
+      <b className="hand-name">{name || 'Đã bỏ bài'}</b>
+      {rivals !== null && (
+        <>
+          <span className="my-odds">
+            {odds ? <OddsText odds={odds} /> : '…'}
+            {odds?.tie !== 1 && <small> thắng{odds && odds.tie >= 0.01 ? `, hòa ${percent(odds.tie)}` : ''}</small>}
+          </span>
+          <span className="odds-bar" aria-hidden="true">
+            <i style={{ width: `${(odds?.win ?? 0) * 100}%` }} />
+            <i className="tie" style={{ width: `${(odds?.tie ?? 0) * 100}%` }} />
+          </span>
+          <small>{rivals ? `So với ${rivals} tay bài bất kỳ` : 'Mọi người đã lật bài'}</small>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Hand({ h, model, small }: { h: HandModel; model: TableModel; small?: boolean }) {
   if (!h.cards.length) return null;
   return (
     <span className={`pc-row${h.cards.length > 3 ? ' tight' : ''}${h.cards[0] === null && h.cards.length > 2 ? ' backs' : ''}${h.active ? ' active' : ''}`}>
       {h.cards.map((c, i) => (
-        <PlayingCard key={`${c}${i}`} card={c} small={small} win={!!c && win.has(c)} dim={!!c && win.size > 0 && !win.has(c)} />
+        <PlayingCard key={`${c}${i}`} card={c} small={small} {...light(model, c)} />
       ))}
     </span>
   );
 }
 
 /** Bàn 2D: hình bàn, các ghế quanh bàn, bài ở giữa. Điện thoại: ghế xếp thành hàng phía trên. */
-function Stage({ model, others, plate }: { model: TableModel; others: { s: SeatModel; k: number }[]; plate: (s: SeatModel) => ReactNode }) {
+function Stage({ model, others, plate, seatOdds }: { model: TableModel; others: { s: SeatModel; k: number }[]; plate: (s: SeatModel) => ReactNode; seatOdds: (s: SeatModel) => ReactNode }) {
   const bj = model.kind === 'blackjack';
   const n = model.seats.length;
   const pos = (k: number) => {
@@ -207,7 +273,7 @@ function Stage({ model, others, plate }: { model: TableModel; others: { s: SeatM
             <span className="plate-name">Nhà cái</span>
             <span className="plate-note">{model.dealer.note}</span>
           </div>
-          <Hand h={{ cards: model.dealer.cards, note: '', tone: '', active: false }} win={model.win} />
+          <Hand h={{ cards: model.dealer.cards, note: '', tone: '', active: false }} model={model} />
         </div>
       )}
       <div className="spots">
@@ -216,8 +282,9 @@ function Stage({ model, others, plate }: { model: TableModel; others: { s: SeatM
             {plate(s)}
             <div className="spot-cards">
               {s.hands.map((h, i) => (
-                <Hand key={i} h={h} win={model.win} small />
+                <Hand key={i} h={h} model={model} small />
               ))}
+              {seatOdds(s)}
             </div>
             {s.bet > 0 && <span className="bet">Cược {s.bet}</span>}
           </div>
@@ -236,7 +303,7 @@ function Stage({ model, others, plate }: { model: TableModel; others: { s: SeatM
               <span className="pc-row">
                 {Array.from({ length: 5 }, (_, i) => {
                   const c = model.center[i];
-                  return c ? <PlayingCard key={c} card={c} win={model.win.has(c)} dim={model.win.size > 0 && !model.win.has(c)} /> : <span key={i} className="pc slot" />;
+                  return c ? <PlayingCard key={c} card={c} {...light(model, c)} /> : <span key={i} className="pc slot" />;
                 })}
               </span>
             )}
@@ -313,7 +380,7 @@ function PokerActions({ s, idx, myTurn, doAct }: { s: PkState; idx: number; myTu
     const id = setTimeout(() => setLocked(false), 800);
     return () => clearTimeout(id);
   }, [myTurn, o.toCall, o.canCheck]);
-  if (!myTurn) return <div className="action-bar muted">{s.players[idx].folded ? 'Bạn đã bỏ bài, chờ ván sau.' : 'Chờ người khác…'}</div>;
+  if (!myTurn) return <div className="action-bar muted">{s.runout ? 'Hết người cược, mọi bài đã lật. Đang mở dần bài chung…' : s.players[idx].folded ? 'Bạn đã bỏ bài, chờ ván sau.' : 'Chờ người khác…'}</div>;
   const quick: [string, number][] = [
     ['½ pot', s.currentBet + Math.round(o.pot / 2)],
     ['Pot', s.currentBet + o.pot + o.toCall],
@@ -473,7 +540,7 @@ function SamActions({ s, idx, myTurn, doAct, sel, setSel }: { s: SamState; idx: 
  * Bấm để chọn (lá nhô lên), bấm lại để bỏ chọn.
  * Sâm: các lá chọn là bộ sẽ đánh. Poker, Blackjack: chọn chỉ để đánh dấu cho dễ nhìn.
  */
-function HandBar({ kind, hands, win, handNo, samSel, setSamSel }: { kind: string; hands: HandModel[]; win: Set<Card>; handNo: number; samSel: Card[]; setSamSel: (f: (cur: Card[]) => Card[]) => void }) {
+function HandBar({ kind, hands, model, handNo, samSel, setSamSel, children }: { kind: string; hands: HandModel[]; model: TableModel; children?: ReactNode; handNo: number; samSel: Card[]; setSamSel: (f: (cur: Card[]) => Card[]) => void }) {
   const [mark, setMark] = useState<Card[]>([]);
   useEffect(() => setMark([]), [handNo]);
   const sam = kind === 'sam';
@@ -486,12 +553,13 @@ function HandBar({ kind, hands, win, handNo, samSel, setSamSel }: { kind: string
         <div key={k} className={`hand-group${h.active ? ' active' : ''}`}>
           <div className="hand-cards">
             {(h.cards as Card[]).map((c, i) => (
-              <PlayingCard key={c + i} card={c} selected={sel.includes(c)} win={win.has(c)} onClick={() => toggle(c)} />
+              <PlayingCard key={c + i} card={c} selected={sel.includes(c)} {...light(model, c)} onClick={() => toggle(c)} />
             ))}
           </div>
           {h.note && <div className={`hand-note ${h.tone}`}>{h.note}</div>}
         </div>
       ))}
+      {children}
     </div>
   );
 }

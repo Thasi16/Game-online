@@ -38,8 +38,13 @@ function pokerLines(a: PkState, idx: number, act: PkAction, b: PkState): Line[] 
   else if (allIn) text = `tất tay ${p.bet + paid}`;
   else if (act.t === 'call') text = `theo ${paid}`;
   else text = `${a.currentBet === 0 ? 'cược' : 'tố lên'} ${p.bet + paid}`;
-  const out: Line[] = [{ who: p.name, text }];
-  // Bài chung vừa mở (có thể mở nhiều vòng liền khi mọi người đã tất tay).
+  return [{ who: p.name, text }, ...boardLines(a, b)];
+}
+
+/** Bài chung vừa mở, và lúc mọi người đã tất tay thì ghi rõ là lật bài. */
+function boardLines(a: PkState, b: PkState): Line[] {
+  const out: Line[] = [];
+  if (b.runout && !a.runout) out.push({ text: `Lật bài: ${b.players.filter((p) => p.shown).map((p) => `${p.name} ${names(p.hole)}`).join(', ')}` });
   const stages: [string, number, number][] = [
     ['flop', 0, 3],
     ['turn', 3, 4],
@@ -90,6 +95,11 @@ export function describeAction(kind: CardKind, before: unknown, idx: number, act
   if (kind === 'poker') return pokerLines(before as PkState, idx, action as PkAction, after as PkState);
   if (kind === 'blackjack') return bjLines(before as BjState, idx, action as BjAction, after as BjState);
   return samLines(before as SamState, idx, action as SamAction, after as SamState);
+}
+
+/** Các dòng cho một bước tự chạy. */
+export function describeStep(kind: CardKind, before: unknown, after: unknown): Line[] {
+  return kind === 'poker' ? boardLines(before as PkState, after as PkState) : [];
 }
 
 /** Dòng mở đầu ván mới. */
